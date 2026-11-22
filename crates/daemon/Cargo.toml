@@ -17,6 +17,7 @@ nix={version="0.30",features=["time"]}
 [dev-dependencies]
 energy-nexus-translator={path="../translator"}
 signal-flow.workspace=true
+legacy-flow-ethos.workspace=true
 rkyv.workspace=true
 nix={version="0.30",features=["signal"]}
 tempfile="3"

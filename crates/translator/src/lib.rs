@@ -820,11 +820,39 @@ fn send_reminder(
 fn send_fault(program: &str, recipient: &signal_energy_nexus::Recipient, provider: &Provider) -> bool {
     send_notice(program, recipient, fault_notice(provider))
 }
+/// Preserves the address in Energy's public Recipient when sending to Flow.
+trait FlowAddressable {
+    fn flow_address(&self) -> signal_flow::Address;
+}
+impl FlowAddressable for signal_energy_nexus::Recipient {
+    fn flow_address(&self) -> signal_flow::Address {
+        use legacy_flow_ethos::{Aspect, Model};
+        let address = &self.0;
+        signal_flow::Address {
+            aspect: match address.aspect {
+                Aspect::Psyche => signal_flow::Aspect::Psyche,
+                Aspect::Mind => signal_flow::Aspect::Mind,
+                Aspect::Field => signal_flow::Aspect::Field,
+            },
+            topic: signal_flow::Topic(address.topic.0.clone()),
+            model: match address.model {
+                Model::Fable => signal_flow::Model::Fable,
+                Model::Opus => signal_flow::Model::Opus,
+                Model::Sonnet => signal_flow::Model::Sonnet,
+                Model::Haiku => signal_flow::Model::Haiku,
+                Model::Astra => signal_flow::Model::Astra,
+                Model::Sol => signal_flow::Model::Sol,
+                Model::Luna => signal_flow::Model::Luna,
+                Model::Terra => signal_flow::Model::Terra,
+            },
+        }
+    }
+}
 fn send_notice(program: &str, recipient: &signal_energy_nexus::Recipient, notice: String) -> bool {
     use datom_codec::Datomizable;
     use protos::{Compactable, Protosizable};
     let send = signal_flow::Input::Send(signal_flow::SendRequest {
-        address: recipient.0.clone(),
+        address: recipient.flow_address(),
         sendable_message: signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(
             notice,
         )),
@@ -986,6 +1014,43 @@ mod tests {
             .all(|window| window.name != Name::FableWeek));
     }
     #[test]
+    fn old_recipient_address_keeps_each_aspect_model_and_topic() {
+        use legacy_flow_ethos as old;
+        use signal_flow as new;
+
+        for (old_aspect, new_aspect) in [
+            (old::Aspect::Psyche, new::Aspect::Psyche),
+            (old::Aspect::Mind, new::Aspect::Mind),
+            (old::Aspect::Field, new::Aspect::Field),
+        ] {
+            for (old_model, new_model) in [
+                (old::Model::Fable, new::Model::Fable),
+                (old::Model::Opus, new::Model::Opus),
+                (old::Model::Sonnet, new::Model::Sonnet),
+                (old::Model::Haiku, new::Model::Haiku),
+                (old::Model::Astra, new::Model::Astra),
+                (old::Model::Sol, new::Model::Sol),
+                (old::Model::Luna, new::Model::Luna),
+                (old::Model::Terra, new::Model::Terra),
+            ] {
+                let topic = "MixedCase-जीव";
+                let recipient = signal_energy_nexus::Recipient(signal_energy_nexus::Address {
+                    aspect: old_aspect.clone(),
+                    topic: old::Topic(topic.into()),
+                    model: old_model,
+                });
+                assert_eq!(
+                    recipient.flow_address(),
+                    new::Address {
+                        aspect: new_aspect.clone(),
+                        topic: new::Topic(topic.into()),
+                        model: new_model,
+                    }
+                );
+            }
+        }
+    }
+    #[test]
     fn flow_reminder_fixture_records_one_soft_notice() {
         use std::os::unix::fs::PermissionsExt;
         let _program = FIXTURE_PROGRAM.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -1006,9 +1071,9 @@ printf '%s\n' "$1" > {}
         permissions.set_mode(0o700);
         std::fs::set_permissions(&program, permissions).unwrap();
         let recipient = signal_energy_nexus::Recipient(signal_energy_nexus::Address {
-            aspect: signal_flow::Aspect::Mind,
-            topic: signal_flow::Topic("energyNexus".into()),
-            model: signal_flow::Model::Sol,
+            aspect: legacy_flow_ethos::Aspect::Mind,
+            topic: legacy_flow_ethos::Topic("energyNexus".into()),
+            model: legacy_flow_ethos::Model::Sol,
         });
         assert!(send_reminder(
             program.to_str().unwrap(),
@@ -1024,12 +1089,19 @@ printf '%s\n' "$1" > {}
             "the reminder is the datom it was before it was typed"
         );
         // The argument is an Input of the Flow contract Energy is built with,
-        // signal-flow 63.0.0: a Send to the configured recipient.
+        // a Send to the configured recipient.
         let input = Potential::<signal_flow::Input>::from(transcript.trim())
             .actualize(&mut budget())
             .expect("the reminder reads as a Flow Input");
         match input {
-            signal_flow::Input::Send(send) => assert_eq!(send.address, recipient.0),
+            signal_flow::Input::Send(send) => assert_eq!(
+                send.address,
+                signal_flow::Address {
+                    aspect: signal_flow::Aspect::Mind,
+                    topic: signal_flow::Topic("energyNexus".into()),
+                    model: signal_flow::Model::Sol,
+                }
+            ),
             other => panic!("a reminder is a Send, got {other:?}"),
         }
     }
@@ -1054,9 +1126,9 @@ printf '%s\n' "$1" > {}
         permissions.set_mode(0o700);
         std::fs::set_permissions(&program, permissions).unwrap();
         let recipient = signal_energy_nexus::Recipient(signal_energy_nexus::Address {
-            aspect: signal_flow::Aspect::Mind,
-            topic: signal_flow::Topic("energyNexus".into()),
-            model: signal_flow::Model::Sol,
+            aspect: legacy_flow_ethos::Aspect::Mind,
+            topic: legacy_flow_ethos::Topic("energyNexus".into()),
+            model: legacy_flow_ethos::Model::Sol,
         });
         assert!(send_fault(program.to_str().unwrap(), &recipient, &Provider::Claude));
         assert_eq!(
@@ -1193,9 +1265,9 @@ sleep 60
                 provider: Provider::Codex,
                 level: Level::Low,
                 recipient: signal_energy_nexus::Recipient(signal_energy_nexus::Address {
-                    aspect: signal_flow::Aspect::Mind,
-                    topic: signal_flow::Topic("energyNexus".into()),
-                    model: signal_flow::Model::Sol,
+                    aspect: legacy_flow_ethos::Aspect::Mind,
+                    topic: legacy_flow_ethos::Topic("energyNexus".into()),
+                    model: legacy_flow_ethos::Model::Sol,
                 }),
             }),
         )

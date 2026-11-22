@@ -22,4 +22,4 @@ datom-codec={git="https://github.com/LiGoldragon/datom-codec",rev="09a0526",opti
 ethos-zero={git="https://github.com/LiGoldragon/ethos-zero",rev="970459d"}
 
 [dev-dependencies]
-signal-flow.workspace=true
+legacy-flow-ethos.workspace=true

@@ -15,6 +15,7 @@ energy-nexus-emission={path="../emission",features=["datom"]}
 energy-nexus-wire={path="../wire"}
 signal-energy-nexus={workspace=true,features=["datom"]}
 signal-flow={workspace=true,features=["datom"]}
+legacy-flow-ethos.workspace=true
 meta-signal-energy-nexus={workspace=true,features=["datom"]}
 signal.workspace=true
 datom-codec={git="https://github.com/LiGoldragon/datom-codec",rev="09a0526"}

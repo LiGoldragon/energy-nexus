@@ -881,9 +881,9 @@ mod tests {
 
     fn recipient(topic: &str) -> signal_energy_nexus::Recipient {
         signal_energy_nexus::Recipient(signal_energy_nexus::Address {
-            aspect: signal_flow::Aspect::Mind,
-            topic: signal_flow::Topic(topic.into()),
-            model: signal_flow::Model::Sol,
+            aspect: legacy_flow_ethos::Aspect::Mind,
+            topic: legacy_flow_ethos::Topic(topic.into()),
+            model: legacy_flow_ethos::Model::Sol,
         })
     }
 
