@@ -103,9 +103,14 @@ fn even_pace(reading: &Reading) -> Vec<Pace> {
     reading
         .window_vector
         .iter()
+        // A Session is a ceiling, not a target. It stays in Reading.
+        .filter(|window| match window.name {
+            Name::Session => false,
+            Name::Week | Name::FableWeek => true,
+        })
         .map(|window| {
-            // The private cohort uses Even, no owner overrides, and baseline 100.
-            // The integer rounding matches the legacy default Even policy.
+            // Eligible windows use Even, no owner overrides, and baseline 100.
+            // The integer rounding matches the default Even policy.
             let duration = window.duration.0 .0 * 60;
             let left = window.resets.0 .0.saturating_sub(reading.at.0 .0).max(0);
             let useful = left.min(duration);
@@ -124,9 +129,7 @@ fn even_pace(reading: &Reading) -> Vec<Pace> {
                 target: Target::Even,
                 expected: Expected(Percent(expected)),
                 used: Used(Percent(used)),
-                standing: if window.name == Name::Session && used == 100 {
-                    Standing::Spent
-                } else if used > expected {
+                standing: if used > expected {
                     Standing::Over
                 } else if used < expected {
                     Standing::Under

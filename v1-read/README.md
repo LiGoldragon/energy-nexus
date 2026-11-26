@@ -21,10 +21,12 @@ and one Pending attempt durably before exposing the generated CodexRateLimits
 emission. It accepts a matching typed outcome on that same outstanding pipe.
 It checks operation, native RPC ID, route and typed Reading consistency before
 committing. A success reply follows the durable observation commit, not merely
-a provider answer. The persisted read uses default Even pacing: baseline 100,
-no overrides, one Pace per supported window. No window or unknown ordinary
-usage permission is not a successful reading. Reset IDs remain closed in the
-actor; the stateless text boundary constructs them with Worded.
+a provider answer. Eligible windows use default Even pacing, baseline 100,
+and no overrides. Session is a ceiling: it remains in Reading and takes no
+Pace. A Session-only Reading is valid with an empty Pace vector. A response
+without a window, or without known ordinary usage permission, is refused.
+Reset IDs remain closed in the actor; the stateless text boundary constructs
+them with Worded.
 
 Reopen reads the same private Memory. A committed result returns the same
 typed reading and pace with no second emission. A pending or unanswered
@@ -72,6 +74,7 @@ The offline gate, `proof/offline.py`, uses anonymous pipes only, and its
 synthetic input is not a provider sample, preflight or live receipt. It checks
 the actual binaries and same Field route with an isolated non-provider peer,
 including no-grant/disconnect, wrong RPC, malformed result, duplicate and
-cross-attempt returns, writer contention, commit-before-output, and successful
-readback after a distinct actor opens the same store. Live release and the
+cross-attempt returns, writer contention, and commit-before-output. It reopens
+both a Session-and-Week reading (one Week pace) and a Session-only reading
+(empty pace) in distinct actors without another emission. Live release and the
 native effect are separate and are neither implemented nor exercised here.

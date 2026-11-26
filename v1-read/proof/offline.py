@@ -193,57 +193,74 @@ assert decoded(out) == {"refused": "Mismatched"}
 assert "actor-commit" not in trace
 unchanged_retry(state, "Unanswered")
 
-# Exercise exactly the Field route and completion code with an isolated,
-# non-provider peer. This is an offline control, not a live receipt.
-state = install("matched-offline")
-child, emission, desc = admit_pending(state, "matched-offline")
-assert desc["route"] == ROUTE
-native = sample(desc["rpc"])
-(proof / "matched-offline.synthetic.json").write_text(json.dumps(native) + "\n")
-returned = observe(emission, native)
-(proof / "matched-offline.observation.datom").write_text(returned)
-out, trace = finish(child, returned, "matched-offline")
-assert trace.count("actor-commit") == 1
-assert f"operation={desc['operation']} rpc={desc['rpc']} sequence=3" in trace
-assert trace.index("actor-commit") < trace.index("actor-reaped")
-receipt = decoded(out)
-assert receipt == {
-    "provider": "Codex", "allowed": False, "at": AT,
-    "windows": [
-        {"name": "Session", "used_percent": 99, "resets_at_epoch_seconds": AT + 3600, "duration_minutes": 300},
-        {"name": "Week", "used_percent": 44, "resets_at_epoch_seconds": AT + 7200, "duration_minutes": 10080},
-    ],
-    "credits": [{"status": "Available", "expires_at_epoch_seconds": AT + 8640}],
-    "pace": [
-        {"name": "Session", "target": "Even", "expected_percent": 80, "used_percent": 99, "standing": "Over",
-         "hours_left": 1, "useful_hours_left": 1.0, "percent_per_useful_hour": 1.0},
-        {"name": "Week", "target": "Even", "expected_percent": 99, "used_percent": 44, "standing": "Under",
-         "hours_left": 2, "useful_hours_left": 2.0, "percent_per_useful_hour": 28.0},
-    ],
-}
-(proof / "matched-offline.decoded.json").write_text(json.dumps(receipt, indent=2) + "\n")
+def check_matched(label, session_only):
+    # This exercises the actual Field route and completion code with an
+    # isolated, non-provider peer. It is an offline control, not a live receipt.
+    state = install(label)
+    child, emission, desc = admit_pending(state, label)
+    assert desc["route"] == ROUTE
+    native = sample(desc["rpc"])
+    if session_only:
+        limits = native["result"]["rateLimits"]
+        limits["primary"]["usedPercent"] = 100.0
+        del limits["secondary"]
+    (proof / f"{label}.synthetic.json").write_text(json.dumps(native) + "\n")
+    returned = observe(emission, native)
+    (proof / f"{label}.observation.datom").write_text(returned)
+    out, trace = finish(child, returned, label)
+    assert trace.count("actor-commit") == 1
+    assert f"operation={desc['operation']} rpc={desc['rpc']} sequence=3" in trace
+    assert trace.index("actor-commit") < trace.index("actor-reaped")
 
-committed = snapshot(state)
-opened = invoke(state, "inspect")
-reopened = invoke(state, "read", INPUT)
-assert reopened.stdout == out and decoded(reopened.stdout) == receipt
-assert not "actor-commit" in reopened.stderr
-assert snapshot(state) == committed
-store = opened.stdout
-assert f"Committed." in store and ROUTE in store
-assert run([decoder, "store"], store).stdout == store
-assert store == invoke(state, "inspect").stdout
-match = r"actor-open pid=(\d+) dev=(\d+) ino=(\d+)"
-initial_pid, initial_dev, initial_ino = re.search(match, trace).groups()
-reopen_pid, reopen_dev, reopen_ino = re.search(match, reopened.stderr).groups()
-assert initial_pid != reopen_pid and (initial_dev, initial_ino) == (reopen_dev, reopen_ino)
-assert f"actor-reaped pid={initial_pid} status=exit status: 0" in trace
-assert f"actor-reaped pid={reopen_pid} status=exit status: 0" in reopened.stderr
-(proof / "restart.store.datom").write_text(store)
-(proof / "restart.output.datom").write_text(reopened.stdout)
-(proof / "restart.actor.trace").write_text(reopened.stderr)
-(proof / "restart.json").write_text(json.dumps({
-    "initial_actor": initial_pid, "reopened_actor": reopen_pid,
-    "same_store": committed, "readback_equal": True, "second_emission": False,
-}) + "\n")
+    windows = [
+        {"name": "Session", "used_percent": 100 if session_only else 99,
+         "resets_at_epoch_seconds": AT + 3600, "duration_minutes": 300},
+    ]
+    pace = []
+    if not session_only:
+        windows.append({"name": "Week", "used_percent": 44,
+                        "resets_at_epoch_seconds": AT + 7200, "duration_minutes": 10080})
+        pace.append({
+            "name": "Week", "target": "Even", "expected_percent": 99,
+            "used_percent": 44, "standing": "Under", "hours_left": 2,
+            "useful_hours_left": 2.0, "percent_per_useful_hour": 28.0,
+        })
+    receipt = decoded(out)
+    assert receipt == {
+        "provider": "Codex", "allowed": False, "at": AT,
+        "windows": windows,
+        "credits": [{"status": "Available", "expires_at_epoch_seconds": AT + 8640}],
+        "pace": pace,
+    }
+    (proof / f"{label}.decoded.json").write_text(json.dumps(receipt, indent=2) + "\n")
+
+    committed = snapshot(state)
+    opened = invoke(state, "inspect")
+    reopened = invoke(state, "read", INPUT)
+    assert reopened.stdout == out and decoded(reopened.stdout) == receipt
+    assert "actor-commit" not in reopened.stderr
+    assert snapshot(state) == committed
+    store = opened.stdout
+    assert "Committed." in store and ROUTE in store
+    assert run([decoder, "store"], store).stdout == store
+    assert store == invoke(state, "inspect").stdout
+    match = r"actor-open pid=(\d+) dev=(\d+) ino=(\d+)"
+    initial_pid, initial_dev, initial_ino = re.search(match, trace).groups()
+    reopen_pid, reopen_dev, reopen_ino = re.search(match, reopened.stderr).groups()
+    assert initial_pid != reopen_pid and (initial_dev, initial_ino) == (reopen_dev, reopen_ino)
+    assert f"actor-reaped pid={initial_pid} status=exit status: 0" in trace
+    assert f"actor-reaped pid={reopen_pid} status=exit status: 0" in reopened.stderr
+    (proof / f"{label}.restart.store.datom").write_text(store)
+    (proof / f"{label}.restart.output.datom").write_text(reopened.stdout)
+    (proof / f"{label}.restart.actor.trace").write_text(reopened.stderr)
+    (proof / f"{label}.restart.json").write_text(json.dumps({
+        "initial_actor": initial_pid, "reopened_actor": reopen_pid,
+        "same_store": committed, "readback_equal": True, "second_emission": False,
+        "reading_windows": [window["name"] for window in windows],
+        "pace_windows": [target["name"] for target in pace],
+    }) + "\n")
+
+
+check_matched("session-week", session_only=False)
+check_matched("session-only", session_only=True)
 print(f"Offline controls passed; {fixture_calls} synthetic decodes; zero provider calls, no listener.")
