@@ -26,7 +26,18 @@ and no overrides. Session is a ceiling: it remains in Reading and takes no
 Pace. A Session-only Reading is valid with an empty Pace vector. A response
 without a window, or without known ordinary usage permission, is refused.
 Reset IDs remain closed in the actor; the stateless text boundary constructs
-them with Worded.
+them with Worded only for the native codexRateLimits reset type.
+
+The native decoder follows Codex 0.171.0
+`ccf9be8cc458bd6b8336fe84d68d8893f2691a5e`. In
+`account_processor.rs:1238–1255`, a null limit ID is keyed as Codex but
+the legacy view can still contain a different first bucket. We prefer the
+unambiguous keyed Codex entry and refuse any key/ID disagreement. Without
+a keyed view, the single-bucket view must explicitly identify as Codex.
+Credit discriminators and integral usage percentages follow
+`protocol/v2/account.rs:393–427,848–861`. Missing, contradictory or
+unrecognized credit types and percentages outside 0–100 (including
+fractional wire values) refuse the observation rather than committing it.
 
 Reopen reads the same private Memory. A committed result returns the same
 typed reading and pace with no second emission. A pending or unanswered
@@ -75,6 +86,8 @@ synthetic input is not a provider sample, preflight or live receipt. It checks
 the actual binaries and same Field route with an isolated non-provider peer,
 including no-grant/disconnect, wrong RPC, malformed result, duplicate and
 cross-attempt returns, writer contention, and commit-before-output. It reopens
-both a Session-and-Week reading (one Week pace) and a Session-only reading
-(empty pace) in distinct actors without another emission. Live release and the
-native effect are separate and are neither implemented nor exercised here.
+both a keyed Session-and-Week reading (one Week pace, despite the legacy view)
+and a single-bucket Session-only reading (empty pace) in distinct actors
+without another emission. The rejection controls also exercise bucket identity,
+credit discriminators, native integer usage and strict null handling. Live
+release and the native effect are separate and neither is exercised here.

@@ -102,21 +102,35 @@ def finish(proc, returned, label):
 def observe(emission, native):
     global fixture_calls
     fixture_calls += 1
-    return run([decoder, "observe", emission, AT], json.dumps(native) + "\n").stdout
+    source = native if isinstance(native, str) else json.dumps(native)
+    return run([decoder, "observe", emission, AT], source + "\n").stdout
 
 
 def sample(rpc):
-    # These values are invented and this input comes only from this process.
+    # Synthetic native JSON conforming to the pinned 0.171.0 DTO.
     return {"jsonrpc": "2.0", "id": rpc, "result": {
         "ordinaryUsageAllowed": False,
         "rateLimits": {
-            "primary": {"usedPercent": 98.6, "windowDurationMins": 300, "resetsAt": AT + 3600},
-            "secondary": {"usedPercent": 44.4, "windowDurationMins": 10080, "resetsAt": AT + 7200},
+            "limitId": "codex",
+            "primary": {"usedPercent": 99, "windowDurationMins": 300, "resetsAt": AT + 3600},
+            "secondary": {"usedPercent": 44, "windowDurationMins": 10080, "resetsAt": AT + 7200},
         },
-        "rateLimitResetCredits": {"credits": [
-            {"id": "fixture-credit-a", "status": "available", "expiresAt": AT + 8640}
+        "rateLimitsByLimitId": None,
+        "rateLimitResetCredits": {"availableCount": 1, "credits": [
+            {"id": "fixture-credit-a", "resetType": "codexRateLimits", "status": "available",
+             "grantedAt": AT - 60, "expiresAt": AT + 8640, "title": None, "description": None}
         ]},
+        "accountId": "synthetic-account-must-not-cross",
     }}
+
+
+def keyed_snapshot(body, key, limit_id):
+    return {key: {**body["rateLimits"], "limitId": limit_id}}
+
+
+def replace_once(text, known, replacement):
+    assert text.count(known) == 1, known
+    return text.replace(known, replacement, 1)
 
 
 def unchanged_retry(state, expected):
@@ -166,6 +180,72 @@ for label, expected in [("wrong-rpc", "Unanswered"), ("malformed", "Malformed"),
     assert "Committed." not in invoke(state, "inspect").stdout
     unchanged_retry(state, expected)
 
+# All refused native inputs cross the actual admitted exchange. They
+# produce Failed, never Committed, and a second read does not emit again.
+rejections = [
+    ("wrong-single-bucket", lambda b: b["rateLimits"].update(limitId="other")),
+    ("missing-rate-limits", lambda b: b.pop("rateLimits")),
+    ("missing-single-bucket-id", lambda b: b["rateLimits"].pop("limitId")),
+    ("null-single-bucket-id", lambda b: b["rateLimits"].update(limitId=None)),
+    ("missing-codex-key", lambda b: b.update(rateLimitsByLimitId=keyed_snapshot(b, "other", "other"))),
+    ("contradictory-codex-key", lambda b: b.update(rateLimitsByLimitId=keyed_snapshot(b, "codex", "other"))),
+    ("contradictory-other-key", lambda b: b.update(rateLimitsByLimitId={
+        **keyed_snapshot(b, "codex", "codex"), **keyed_snapshot(b, "other", "codex")
+    })),
+    ("invalid-keyed-no-fallback", lambda b: b.update(rateLimitsByLimitId={"codex": {
+        **b["rateLimits"], "primary": {**b["rateLimits"]["primary"], "usedPercent": 98.6}
+    }})),
+    ("missing-reset-type", lambda b: b["rateLimitResetCredits"]["credits"][0].pop("resetType")),
+    ("null-reset-type", lambda b: b["rateLimitResetCredits"]["credits"][0].update(resetType=None)),
+    ("unknown-reset-type", lambda b: b["rateLimitResetCredits"]["credits"][0].update(resetType="futureLimit")),
+    ("fractional-percent", lambda b: b["rateLimits"]["primary"].update(usedPercent=98.6)),
+    ("floating-percent-token", lambda b: b["rateLimits"]["primary"].update(usedPercent=99.0)),
+    ("negative-percent", lambda b: b["rateLimits"]["primary"].update(usedPercent=-1)),
+    ("above-100-percent", lambda b: b["rateLimits"]["primary"].update(usedPercent=101)),
+    ("out-of-i32-percent", lambda b: b["rateLimits"]["primary"].update(usedPercent=2**31)),
+    ("null-credit-details", lambda b: b["rateLimitResetCredits"].update(credits=None)),
+    ("null-credit-expiry", lambda b: b["rateLimitResetCredits"]["credits"][0].update(expiresAt=None)),
+    ("null-duration", lambda b: b["rateLimits"]["primary"].update(windowDurationMins=None)),
+    ("conflicting-reset-type", lambda b: None),
+    ("conflicting-limit-id", lambda b: None),
+    ("duplicate-codex-key", lambda b: b.update(rateLimitsByLimitId=keyed_snapshot(b, "codex", None))),
+]
+for label, change in rejections:
+    state = install(label)
+    child, emission, desc = admit_pending(state, label)
+    doc = sample(desc["rpc"])
+    change(doc["result"])
+    source = json.dumps(doc)
+    if label == "conflicting-reset-type":
+        known = '"resetType": "codexRateLimits"'
+        source = replace_once(source, known, '"resetType": "futureLimit", ' + known)
+    if label == "conflicting-limit-id":
+        known = '"limitId": "codex"'
+        source = replace_once(source, known, '"limitId": "other", ' + known)
+    if label == "duplicate-codex-key":
+        known = '"codex": {'
+        source = replace_once(source, known, '"codex": {"limitId": null}, ' + known)
+    returned = observe(emission, source)
+    (proof / f"{label}.return.datom").write_text(returned)
+    output, trace = finish(child, returned, label)
+    assert decoded(output) == {"refused": "Malformed"}, output
+    assert "actor-commit" not in trace
+    store = invoke(state, "inspect").stdout
+    assert "Failed." in store and "Committed." not in store
+    (proof / f"{label}.store.datom").write_text(store)
+    unchanged_retry(state, "Malformed")
+
+# A valid typed return with a forged fractional report is also refused by
+# the actor itself; an integral Reading is no longer compared by rounding.
+state = install("fractional-typed-report")
+child, emission, desc = admit_pending(state, "fractional-typed-report")
+returned = observe(emission, sample(desc["rpc"]))
+returned = replace_once(returned, "{ Session 99.0 ", "{ Session 98.6 ")
+out, trace = finish(child, returned, "fractional-typed-report")
+assert decoded(out) == {"refused": "Mismatched"}
+assert "actor-commit" not in trace
+unchanged_retry(state, "Unanswered")
+
 # A correctly decoded, successful return from another operation is not this
 # actor's response. Use two distinct private stores and never rerun either.
 first = install("mismatch-source", "OfflineFixture")
@@ -200,12 +280,25 @@ def check_matched(label, session_only):
     child, emission, desc = admit_pending(state, label)
     assert desc["route"] == ROUTE
     native = sample(desc["rpc"])
+    body = native["result"]
     if session_only:
-        limits = native["result"]["rateLimits"]
-        limits["primary"]["usedPercent"] = 100.0
-        del limits["secondary"]
+        # Documented single-bucket view: no keyed map, explicit Codex ID.
+        body["rateLimits"]["primary"]["usedPercent"] = 100
+        del body["rateLimits"]["secondary"]
+        body["rateLimitResetCredits"] = None
+    else:
+        # Exact native construction: null ID keys this as Codex, but the
+        # legacy view falls back to the first (non-Codex) snapshot because
+        # no snapshot explicitly identifies as Codex.
+        codex = {**body["rateLimits"], "limitId": None}
+        other = {"limitId": "other", "primary": {
+            "usedPercent": 12, "windowDurationMins": 300, "resetsAt": AT + 1800
+        }}
+        body["rateLimits"] = other
+        body["rateLimitsByLimitId"] = {"other": other, "codex": codex}
     (proof / f"{label}.synthetic.json").write_text(json.dumps(native) + "\n")
     returned = observe(emission, native)
+    assert "synthetic-account-must-not-cross" not in returned
     (proof / f"{label}.observation.datom").write_text(returned)
     out, trace = finish(child, returned, label)
     assert trace.count("actor-commit") == 1
@@ -229,7 +322,9 @@ def check_matched(label, session_only):
     assert receipt == {
         "provider": "Codex", "allowed": False, "at": AT,
         "windows": windows,
-        "credits": [{"status": "Available", "expires_at_epoch_seconds": AT + 8640}],
+        "credits": [] if session_only else [
+            {"status": "Available", "expires_at_epoch_seconds": AT + 8640}
+        ],
         "pace": pace,
     }
     (proof / f"{label}.decoded.json").write_text(json.dumps(receipt, indent=2) + "\n")

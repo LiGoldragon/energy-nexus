@@ -6,12 +6,14 @@ use energy_v1_read_contract::{
     NativeObservation, NativeOutcome, NativeUsed, NativeWindow, Refused, ResetAt,
 };
 use protos::{Compactable, Protosizable, ReaderBudget};
-use serde_json::Value;
+use serde_json::{value::RawValue, Value};
 use signal_energy_nexus::{
     Allowed, At, Duration, Expires, FiniteDecimal, Instant, Minutes, Name, Percent, Provider,
     Reading, Reset, ResetId, ResetStatus, Resets, Used, Window,
 };
 use worded::Worded;
+
+mod native;
 
 pub const MAX_TEXT: u64 = 65_536;
 
@@ -62,18 +64,19 @@ impl ParsingObservation for CodexRateLimits {
         if raw.json.trim().is_empty() {
             return Err(Refused::Unanswered);
         }
-        let reply: Value = serde_json::from_str(raw.json).map_err(|_| Refused::Malformed)?;
-        if reply.get("id").and_then(Value::as_i64) != Some(self.attempt.rpc_id.0) {
+        let reply: native::RpcReply<'_> =
+            serde_json::from_str(raw.json).map_err(|_| Refused::Malformed)?;
+        if reply.id.as_ref().and_then(Value::as_i64) != Some(self.attempt.rpc_id.0) {
             return Err(Refused::Unanswered);
         }
-        if reply.get("error").is_some_and(|error| !error.is_null())
+        if reply.error.is_some()
             || reply
-                .get("jsonrpc")
+                .jsonrpc
                 .is_some_and(|version| version.as_str() != Some("2.0"))
         {
             return Err(Refused::Malformed);
         }
-        let body = reply.get("result").ok_or(Refused::Malformed)?;
+        let body = reply.result.ok_or(Refused::Malformed)?;
         let (reading, native_window_vector, credit_presence) =
             parse(body, raw.observed_at).ok_or(Refused::Malformed)?;
         Ok(NativeObservation {
@@ -88,22 +91,16 @@ impl ParsingObservation for CodexRateLimits {
 /// Only fields used by the typed observation cross the boundary. Unknown
 /// ordinary-usage permission, null window units, and unknown credit status
 /// cannot assert a successful Reading in this bounded contract.
-fn parse(body: &Value, at: i64) -> Option<(Reading, Vec<NativeWindow>, CreditPresence)> {
-    let allowed = body.get("ordinaryUsageAllowed")?.as_bool()?;
-    let bucket = body
-        .get("rateLimits")
-        .and_then(Value::as_object)
-        .or_else(|| body.get("rateLimitsByLimitId")?.get("codex")?.as_object())?;
+fn parse(body: &RawValue, at: i64) -> Option<(Reading, Vec<NativeWindow>, CreditPresence)> {
+    let response: native::AccountRates<'_> = serde_json::from_str(body.get()).ok()?;
+    let bucket = response.codex_bucket()?;
     let mut windows = Vec::new();
     let mut reports = Vec::new();
-    for key in ["primary", "secondary"] {
-        let Some(window) = bucket.get(key).filter(|value| !value.is_null()) else {
-            continue;
-        };
-        let duration = window.get("windowDurationMins")?.as_i64()?;
-        let resets = window.get("resetsAt")?.as_i64()?;
-        let used = window.get("usedPercent")?.as_f64()?;
-        if !(1..=10_080).contains(&duration) || resets < 0 || !(0.0..=100.0).contains(&used) {
+    for window in [bucket.primary, bucket.secondary].into_iter().flatten() {
+        let duration = window.window_duration_mins;
+        let resets = window.resets_at;
+        let used = window.used_percent;
+        if !(1..=10_080).contains(&duration) || resets < 0 || !(0..=100).contains(&used) {
             return None;
         }
         let name = if duration == 10_080 {
@@ -113,13 +110,13 @@ fn parse(body: &Value, at: i64) -> Option<(Reading, Vec<NativeWindow>, CreditPre
         };
         windows.push(Window {
             name: name.clone(),
-            used: Used(Percent(used.round() as i64)),
+            used: Used(Percent(i64::from(used))),
             resets: Resets(Instant(resets)),
             duration: Duration(Minutes(duration)),
         });
         reports.push(NativeWindow {
             name,
-            native_used: NativeUsed(FiniteDecimal::try_from(used).ok()?),
+            native_used: NativeUsed(FiniteDecimal::try_from(f64::from(used)).ok()?),
             reset_at: ResetAt(Instant(resets)),
             duration: NativeDuration(Minutes(duration)),
         });
@@ -127,25 +124,22 @@ fn parse(body: &Value, at: i64) -> Option<(Reading, Vec<NativeWindow>, CreditPre
     if windows.is_empty() || at < 0 {
         return None;
     }
-    let (presence, reset_vector) = match body.get("rateLimitResetCredits") {
-        None | Some(Value::Null) => (CreditPresence::Absent, Vec::new()),
-        Some(summary) => {
+    let (presence, reset_vector) = match response.rate_limit_reset_credits {
+        None => (CreditPresence::Absent, Vec::new()),
+        Some(details) => {
             let mut credits = Vec::new();
-            for credit in summary.get("credits")?.as_array()? {
-                let id = credit.get("id")?.as_str()?;
-                let expires = credit.get("expiresAt")?.as_i64()?;
-                if id.is_empty() || expires < 0 {
+            for credit in details.credits {
+                if credit.id.is_empty() || credit.expires_at < 0 {
                     return None;
                 }
                 credits.push(Reset {
-                    reset_id: ResetId::word(id.to_owned()),
-                    reset_status: match credit.get("status")?.as_str()? {
-                        "available" => ResetStatus::Available,
-                        "redeeming" => ResetStatus::Redeeming,
-                        "redeemed" => ResetStatus::Redeemed,
-                        _ => return None,
+                    reset_id: ResetId::word(credit.id),
+                    reset_status: match credit.status {
+                        native::Status::Available => ResetStatus::Available,
+                        native::Status::Redeeming => ResetStatus::Redeeming,
+                        native::Status::Redeemed => ResetStatus::Redeemed,
                     },
-                    expires: Expires(Instant(expires)),
+                    expires: Expires(Instant(credit.expires_at)),
                 });
             }
             (CreditPresence::Present, credits)
@@ -154,7 +148,7 @@ fn parse(body: &Value, at: i64) -> Option<(Reading, Vec<NativeWindow>, CreditPre
     Some((
         Reading {
             provider: Provider::Codex,
-            allowed: Allowed(allowed),
+            allowed: Allowed(response.ordinary_usage_allowed),
             window_vector: windows,
             reset_vector,
             at: At(Instant(at)),

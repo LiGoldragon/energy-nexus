@@ -1,8 +1,8 @@
 use energy_nexus_wire::{Admission, Earlier, Envelope, Framing, Persisted, Upgrade};
 use energy_v1_read_contract::{
-    Answerable, Answering, Attempt, CodexRateLimits, CodexRoute, CommitSequence, CreditPresence,
-    Input, NativeObservation, NativeOutcome, OperationId, Outcome, Output, Pipes, Read_Data,
-    Refused, Reply, Request, RpcId, Store,
+    Answerable, Answering, Attempt, CodexRateLimits, CommitSequence, CreditPresence, Input,
+    NativeObservation, NativeOutcome, OperationId, Outcome, Output, Pipes, Read_Data, Refused,
+    Reply, Request, RpcId, Store,
 };
 use nix::fcntl::{Flock, FlockArg};
 use nix::unistd::Uid;
@@ -93,7 +93,7 @@ fn valid_observation(native: &NativeObservation) -> bool {
                             Name::Session
                         }
                     && w.name == n.name
-                    && w.used.0 .0 == used.round() as i64
+                    && used == w.used.0 .0 as f64
                     && w.duration.0 == n.duration.0
                     && w.resets.0 == n.reset_at.0
             })
