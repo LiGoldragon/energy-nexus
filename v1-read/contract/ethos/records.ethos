@@ -1,0 +1,19 @@
+Library
+[ signal_energy_nexus:[ Reading Pace Name FiniteDecimal Instant Minutes ]
+  crate:[ Input Output Refused CodexRateLimits Outcome ] ]
+[ CodexRoute.[ OfflineFixture FieldOuranosPlain ]
+  OperationId.Integer
+  RpcId.Integer
+  CommitSequence.Integer
+  Attempt.{ OperationId RpcId CodexRoute }
+  NativeWindow.{ Name NativeUsed.FiniteDecimal ResetAt.Instant Duration.Minutes }
+  CreditPresence.[ Absent Present ]
+  NativeObservation.{ Attempt Reading Vector<NativeWindow> CreditPresence }
+  NativeFailure.{ Attempt Refused }
+  NativeOutcome.[ Observed.NativeObservation Failed.NativeFailure ]
+  LastRead.{ CommitSequence NativeObservation Vector<Pace> }
+  Store.[ Ready.CodexRoute Pending.Attempt Failed.NativeFailure Committed.LastRead ]
+  Request.[ Install.CodexRoute Invoke.Input Return.Outcome Inspect ]
+  Reply.[ Installed Inspected.Option<Store> Emitted.CodexRateLimits Answered.Output InstallRefused ] ]
+[]
+[]

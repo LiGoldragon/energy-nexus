@@ -1,0 +1,5 @@
+Emission
+[ crate:[ Attempt NativeOutcome ] ]
+[ CodexRateLimits ]
+[ CodexRateLimitsObserved.NativeOutcome ]
+[ CodexRateLimits.{ Attempt } ]

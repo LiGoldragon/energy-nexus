@@ -1,0 +1,6 @@
+Signal
+[ signal_energy_nexus:[ Provider Reading Pace ] ]
+[ Read.Provider ]
+[ Read.{ Reading Vector<Pace> }
+  Refused ]
+[ Refused.[ NotCodex NotConfigured Unsubmitted Unanswered Malformed Mismatched StoreFailed ] ]

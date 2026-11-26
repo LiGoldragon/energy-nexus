@@ -1,0 +1,19 @@
+[package]
+name = "energy-v1-read-contract"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[features]
+default = []
+datom = ["dep:datom-codec", "signal-energy-nexus/datom"]
+
+[dependencies]
+datom-codec = { workspace = true, optional = true }
+rkyv.workspace = true
+signal.workspace = true
+signal-energy-nexus.workspace = true
+
+[build-dependencies]
+ethos-zero.workspace = true

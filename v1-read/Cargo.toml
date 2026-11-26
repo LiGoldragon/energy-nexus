@@ -1,0 +1,21 @@
+# The bounded private cohort. The existing Energy workspace is unchanged.
+[workspace]
+members = ["contract", "actor", "translator"]
+resolver = "2"
+
+[workspace.package]
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[workspace.dependencies]
+energy-v1-read-contract = { path = "contract", default-features = false }
+energy-nexus-wire = { path = "../crates/wire" }
+signal-energy-nexus = { path = "../../signal-energy-closed-word-2b7f1e", default-features = false }
+ethos-zero = { path = "../../ethos-zero-closed-word-2b7f1e" }
+worded = { path = "../../worded-2b7f1e" }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "6d4eb74", default-features = false }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526" }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "c93b598" }
+rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
+nix = { version = "0.30", features = ["fs", "user"] }
