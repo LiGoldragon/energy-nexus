@@ -673,6 +673,7 @@ impl std::fmt::Display for InstantTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RedeemDecision {
     Allowed(Reset),
+    ExpiryUnproved(signal_energy_nexus::ResetId),
     Refused(String),
     NoReset,
 }
@@ -1010,11 +1011,23 @@ impl Redeeming for Memory {
         let Some(latest) = self.latest(provider) else {
             return RedeemDecision::Refused("no reading".into());
         };
-        let Some(reset) = latest
+        let available = latest
             .reading
             .reset_vector
             .iter()
             .filter(|reset| reset.reset_status == ResetStatus::Available)
+            .filter(|reset| reset.expires.0.0 == 0 || reset.expires.0.0 > now);
+        // This format also stores an absent provider expiry as zero. It
+        // cannot establish where that credit belongs in expiry order.
+        if let Some(undated) = available.clone().find(|reset| reset.expires.0.0 == 0) {
+            // An explicit request is waiting work. With no other usable
+            // candidate, provider denial needs neither ordering nor expiry.
+            if !latest.reading.allowed.0 && available.clone().nth(1).is_none() {
+                return RedeemDecision::Allowed(undated.clone());
+            }
+            return RedeemDecision::ExpiryUnproved(undated.reset_id.clone());
+        }
+        let Some(reset) = available
             .min_by_key(|reset| reset.expires.0.0)
             .cloned()
         else {
@@ -1027,7 +1040,8 @@ impl Redeeming for Memory {
             .find(|window| window.name == signal_energy_nexus::Name::Week)
             .map(|window| window.used.0.0)
             .unwrap_or(0);
-        let expiring = reset.expires.0.0 - now <= self.configuration.redeem_expiring.0.0 * 60;
+        let remaining = i128::from(reset.expires.0.0) - i128::from(now);
+        let expiring = remaining <= i128::from(self.configuration.redeem_expiring.0.0) * 60;
         if !latest.reading.allowed.0
             || (expiring && week_used >= self.configuration.redeem_used_at_least.0.0)
         {
@@ -1109,6 +1123,61 @@ mod tests {
         assert_eq!(m.history().len(), 2);
         assert_eq!(m.latest(&Provider::Codex).unwrap().level, Level::Low)
     }
+    fn available(id: &str, expires: i64) -> Reset {
+        Reset {
+            reset_id: signal_energy_nexus::ResetId(id.into()),
+            reset_status: ResetStatus::Available,
+            expires: Expires(Instant(expires)),
+        }
+    }
+
+    #[test]
+    fn redeem_selects_the_soonest_still_usable_credit() {
+        for allowed in [false, true] {
+            let mut memory = Memory::default();
+            let mut observation = reading(allowed, 10);
+            let soon = available("soon", 101);
+            observation.reset_vector = vec![
+                available("at-deadline", 100),
+                available("later", 150),
+                available("past", 99),
+                soon.clone(),
+            ];
+            memory.remember(observation);
+            assert_eq!(memory.redeem_decision(&Provider::Codex, 100), RedeemDecision::Allowed(soon));
+            assert_eq!(memory.redeem_decision(&Provider::Codex, 150), RedeemDecision::NoReset);
+        }
+    }
+
+    #[test]
+    fn redeem_does_not_guess_the_order_of_an_undated_credit() {
+        for allowed in [false, true] {
+            let mut memory = Memory::default();
+            let mut observation = reading(allowed, 10);
+            let undated = available("undated", 0);
+            observation.reset_vector = vec![available("future", 101), undated.clone()];
+            memory.remember(observation);
+            let unknown = RedeemDecision::ExpiryUnproved(undated.reset_id.clone());
+            assert_eq!(memory.redeem_decision(&Provider::Codex, 100), unknown);
+            let after_expiry = if allowed { unknown } else { RedeemDecision::Allowed(undated) };
+            assert_eq!(memory.redeem_decision(&Provider::Codex, 101), after_expiry);
+        }
+    }
+
+    #[test]
+    fn redeem_horizon_includes_its_boundary_without_overflow() {
+        let mut memory = Memory::default();
+        let mut observation = reading(true, 10);
+        let reset = available("distant", i64::MAX);
+        observation.reset_vector = vec![reset.clone()];
+        memory.remember(observation);
+        memory.configure(Set::RedeemExpiring(Minutes(1)), Instant(100)).unwrap();
+        assert!(matches!(memory.redeem_decision(&Provider::Codex, i64::MAX - 61), RedeemDecision::Refused(_)));
+        assert_eq!(memory.redeem_decision(&Provider::Codex, i64::MAX - 60), RedeemDecision::Allowed(reset.clone()));
+        memory.configure(Set::RedeemExpiring(Minutes(i64::MAX)), Instant(100)).unwrap();
+        assert_eq!(memory.redeem_decision(&Provider::Codex, i64::MIN), RedeemDecision::Allowed(reset));
+    }
+
     #[test]
     fn explicit_redeem_is_waiting_work() {
         let mut m = Memory::default();

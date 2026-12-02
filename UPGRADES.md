@@ -1,5 +1,16 @@
 # Upgrades
 
+## Core 0.5.2 / daemon 0.6.2 — redeem against the request time
+
+A cached Available credit stops being eligible at its expiry. The soonest
+still eligible credit is considered under the existing redemption rule,
+including with a large configured expiry horizon. A missing expiry in this
+format is zero: it cannot establish expiry order or proximity. An undated sole remaining
+credit can still be redeemed on provider denial. The daemon uses its Nexus
+clock, emits nothing for an expired-only set, and reports a credit the
+provider says was already redeemed as Redeemed, preserving its ID and expiry.
+No change to Signal, Matrix, provider calls, or the configured thresholds.
+
 ## 0.6.0 — a reading Flow's refused subscription left stale says so
 
 On signal-energy-nexus 0.8.0 (`87f3c38`) and meta-signal-energy-nexus 0.7.1 (`a159fa4`); the translator speaks signal-flow 64 to Flow 0.56 (0.5.1).

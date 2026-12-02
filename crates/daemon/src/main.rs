@@ -190,7 +190,7 @@ impl Nexus {
                 }
             }
             Operation::Redeeming(provider) => {
-                let now = WallClock::default().unix_now();
+                let now = (self.now)();
                 match self.memory.redeem_decision(&provider, now) {
                     RedeemDecision::Allowed(reset) => {
                         let key = Idempotency(format!("energy:{}:{}", reset.reset_id.0, now));
@@ -203,9 +203,15 @@ impl Nexus {
                             }
                             Ok(ExternalOutcome::CodexResetConsumed(
                                 Consumption::AlreadyRedeemed,
-                            )) => OperationOutcome::Redeemed(reset),
+                            )) => OperationOutcome::Redeemed(Reset {
+                                reset_status: signal_energy_nexus::ResetStatus::Redeemed,
+                                ..reset
+                            }),
                             _ => OperationOutcome::Failed(Refused::ProviderDown(provider)),
                         }
+                    }
+                    reason @ RedeemDecision::ExpiryUnproved(_) => {
+                        OperationOutcome::Failed(Refused::RuleRefused(format!("{reason:?}")))
                     }
                     RedeemDecision::NoReset => OperationOutcome::Failed(Refused::NoReset),
                     RedeemDecision::Refused(reason) => {
@@ -749,6 +755,36 @@ mod tests {
             OperationOutcome::Levelled(_)
         ));
         (nexus, root)
+    }
+
+    #[test]
+    fn redemption_uses_the_request_clock_and_reports_the_observed_status() {
+        use signal_energy_nexus::{Expires, ResetId, ResetStatus};
+
+        let root = std::env::temp_dir().join(format!("energy-redemption-{}", std::process::id()));
+        let mut nexus = nexus(&root);
+        nexus.now = fixed_now;
+        at(100);
+        let mut observation = reading(10);
+        let reset = Reset {
+            reset_id: ResetId("fixture".into()),
+            reset_status: ResetStatus::Available,
+            expires: Expires(Instant(101)),
+        };
+        observation.reset_vector = vec![reset.clone()];
+        nexus.memory.remember(observation);
+        let translator = Translating::at(&nexus);
+        translator.answers(ExternalOutcome::CodexResetConsumed(Consumption::AlreadyRedeemed));
+
+        assert_eq!(nexus.redeem(Provider::Codex), Output::Redeemed(Reset {
+            reset_status: ResetStatus::Redeemed,
+            ..reset
+        }));
+        assert_eq!(translator.calls(), 1);
+        at(101);
+        assert_eq!(nexus.redeem(Provider::Codex), Output::Refused(Refused::NoReset));
+        assert_eq!(translator.calls(), 1, "an expired cached credit emits nothing");
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
