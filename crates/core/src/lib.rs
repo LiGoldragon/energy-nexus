@@ -21,6 +21,12 @@ use signal_energy_nexus::{
 
 impl Default for Configuration {
     fn default() -> Self {
+        // Usage is meant to be spent, used up a day before its reset
+        // (vision energy-management, "Usage is meant to be spent").
+        let a_day_before_reset = Target::SpendBy(signal_energy_nexus::SpendBy_Data {
+            hours: Hours(24),
+            percent: Percent(100),
+        });
         Self {
             threshold_vector: vec![
                 Threshold {
@@ -42,11 +48,11 @@ impl Default for Configuration {
             targets: Targets(vec![
                 ProviderTarget {
                     provider: Provider::Claude,
-                    target: Target::Even,
+                    target: a_day_before_reset.clone(),
                 },
                 ProviderTarget {
                     provider: Provider::Codex,
-                    target: Target::Even,
+                    target: a_day_before_reset,
                 },
             ]),
             schedule: Schedule(Vec::new()),
@@ -1092,6 +1098,18 @@ mod tests {
                 expires: Expires(Instant(130)),
             }],
             at: At(Instant(100)),
+        }
+    }
+    #[test]
+    fn a_new_memory_spends_each_provider_a_day_before_its_reset() {
+        let targets = Configuration::default().targets.0;
+        assert_eq!(targets.len(), 2);
+        for provider in [Provider::Claude, Provider::Codex] {
+            let held = targets
+                .iter()
+                .find(|entry| entry.provider == provider)
+                .unwrap_or_else(|| panic!("{provider:?} has a target"));
+            assert_eq!(held.target, spend_by(24));
         }
     }
     #[test]

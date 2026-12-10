@@ -115,7 +115,7 @@ fn zero_hours_is_the_reset_itself() {
         .pace(codex_target(spend_by(0, 100)).configuration(), &TimeZone::UTC)
         .remove(0);
     let even = reading(&[(Name::Week, reset, 10080)], 30, at)
-        .pace(Memory::default().configuration(), &TimeZone::UTC)
+        .pace(codex_target(Target::Even).configuration(), &TimeZone::UTC)
         .remove(0);
     assert_eq!(target.expected, even.expected);
     assert_eq!(target.hours_left, even.hours_left);

@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.6.2 — a new memory spends each provider a day before its reset
+
+Core 0.5.2, daemon 0.6.2. A memory made new, with no `energy.rkyv` yet, gives Claude and Codex the target `SpendBy.{ 24 100 }`, the whole week spent a day before it resets (vision energy-management, "Usage is meant to be spent"), where it gave `Even`. A memory on disk keeps the targets it holds, and `Configure.Target` sets one as before. Memory is unchanged.
+
 ## 0.6.0 — a reading Flow's refused subscription left stale says so
 
 On signal-energy-nexus 0.8.0 (`87f3c38`) and meta-signal-energy-nexus 0.7.1 (`a159fa4`); the translator speaks signal-flow 64 to Flow 0.56 (0.5.1).

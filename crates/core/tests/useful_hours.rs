@@ -61,8 +61,26 @@ fn span(days: &[Weekday], from: i64, to: i64, usefulness: i64) -> Span {
     }
 }
 
-fn configured(sets: Vec<Set>) -> Memory {
+/// A memory whose targets are `Even` for both providers: the default
+/// spends a day before the reset, and these tests read the even pace.
+fn even_memory() -> Memory {
     let mut memory = Memory::default();
+    for provider in [Provider::Claude, Provider::Codex] {
+        memory
+            .configure(
+                Set::Target(meta_signal_energy_nexus::ProviderTarget {
+                    provider,
+                    target: Target::Even,
+                }),
+                NOW,
+            )
+            .expect("Even is admitted");
+    }
+    memory
+}
+
+fn configured(sets: Vec<Set>) -> Memory {
+    let mut memory = even_memory();
     for set in sets {
         memory.configure(set, NOW).expect("the setting is admitted");
     }
@@ -310,7 +328,7 @@ fn the_hours_are_the_owners_local_hours_through_daylight_saving() {
 
 #[test]
 fn with_no_schedule_every_hour_counts_whole() {
-    let memory = Memory::default();
+    let memory = even_memory();
     let pace = codex_week().pace(memory.configuration(), &zone()).remove(0);
     // 44.48 of 168 hours spent: 26%, as time counted plainly.
     assert_eq!(pace.expected.0, Percent(26));
