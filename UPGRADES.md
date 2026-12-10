@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.6.4 — every new reading is pushed
+
+Emission 0.6.2, core 0.5.4, daemon 0.6.4, translator 0.7.2. On signal-energy-nexus 0.9.0 (`9fa38f1`) and meta-signal-energy-nexus 0.7.3 (`97bdeb9`).
+
+A subscriber is pushed `Changed.{ Provider Level Reading }` on every new reading, with its level whether it moved or not, where it was pushed only when the level moved: Subscribe gives readings and levels as they change (vision energy-nexus, "Signal"). A reminder is still sent only when the level moves.
+
+**Deployment.** The daemon and the three text clients deploy together: the ordinary contract's digest moves with the `Changed` comment (`7365813284414732128` to `6683134187840569635`). Memory is unchanged.
+
 ## 0.6.3 — Flow 0.97's contract; a reminder is Signal on Flow's socket
 
 Wire 0.5.1, emission 0.6.1, core 0.5.3, daemon 0.6.3, translator 0.7.1. On signal-energy-nexus 0.8.1 (`3ff43e1`) and meta-signal-energy-nexus 0.7.2 (`a4f518f`).

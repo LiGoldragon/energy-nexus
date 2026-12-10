@@ -1,6 +1,6 @@
 # Energy Nexus v1
 
-Energy Nexus reads Claude and Codex quota usage on events, levels the typed readings, retains history across restarts, pushes level changes, sends configured reminders through Flow, compares each provider with its pace target, and applies the Codex reset rule.
+Energy Nexus reads Claude and Codex quota usage on events, levels the typed readings, retains history across restarts, pushes every new reading with its level, sends configured reminders through Flow, compares each provider with its pace target, and applies the Codex reset rule.
 
 The processes stay separated:
 

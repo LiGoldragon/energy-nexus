@@ -270,13 +270,15 @@ impl Acting for Nexus {
                         _ => Output::Refused(Refused::ProviderDown(provider)),
                     };
                 };
+                // Subscribe gives readings and levels as they change: every
+                // new reading is pushed, with its level, moved or not.
+                let changed = Output::Changed(Changed_Data {
+                    provider: provider.clone(),
+                    level: change.latest.level.clone(),
+                    reading: reading.clone(),
+                });
+                push(&mut self.subscribers, &changed);
                 if change.old.0.as_ref() != Some(&change.latest.level) {
-                    let changed = Output::Changed(Changed_Data {
-                        provider: provider.clone(),
-                        level: change.latest.level.clone(),
-                        reading: reading.clone(),
-                    });
-                    push(&mut self.subscribers, &changed);
                     for reminder in self.memory.reminders_for(&provider, &change.latest.level) {
                         let _ = self.attempt(Operation::Reminding(Reminding_Data {
                             reminder,
@@ -751,6 +753,35 @@ mod tests {
         (nexus, root)
     }
 
+    #[test]
+    fn every_new_reading_is_pushed_to_a_subscriber_its_level_moved_or_not() {
+        at(5_000);
+        let (mut nexus, root) = held_nexus("pushes-every-reading", Provider::Codex, 10, 4_700);
+        let translator = Translating::at(&nexus);
+        let (subscriber, mut pushed) = UnixStream::pair().unwrap();
+        pushed
+            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+            .unwrap();
+        nexus.subscribers.push(subscriber);
+        // Two readings, both Plenty: the level the held one has.
+        for (used, taken) in [(12, 4_800), (14, 4_900)] {
+            let mut fresh = reading(used);
+            fresh.at = signal_energy_nexus::At(Instant(taken));
+            translator.answers(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(
+                fresh.clone(),
+            )));
+            assert!(matches!(nexus.read(Provider::Codex), Output::Read(_)));
+            let frame = pushed.read_frame().expect("a reading is pushed");
+            match Signal::<Output>::from(frame).restore().unwrap() {
+                Output::Changed(changed) => {
+                    assert_eq!(changed.reading, fresh);
+                    assert_eq!(changed.level, signal_energy_nexus::Level::Plenty);
+                }
+                other => panic!("a reading is pushed as Changed, got {other:?}"),
+            }
+        }
+        let _ = std::fs::remove_dir_all(root);
+    }
     #[test]
     fn a_failed_reading_is_answered_with_the_reading_held_and_not_with_down() {
         at(5_000);

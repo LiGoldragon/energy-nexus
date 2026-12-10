@@ -2,7 +2,7 @@
 
 - `Percent` in Meta is the same library type imported by the ordinary contract; its missing source import is compiler bookkeeping only.
 - Explicit `Redeem.Codex` is evidence of waiting work for the provider-denied branch of the rule.
-- A subscription receives `Subscribed` immediately and `Changed` whenever the level moves; readings that keep the same level remain available through `Read` and History rather than producing the declared `Changed` reaction.
+- A subscription receives `Subscribed` immediately and `Changed` on every new reading, with its level whether it moved or not (Subscribe gives readings and levels as they change); reminders are sent only when the level moves.
 - Provider parsing and every provider/API/Flow word live in `energy-nexus-translator`. The daemon dependency closure has neither Datom nor `serde_json`.
 - Pace stays per window (`Read.{ Reading Vector<Pace> }`), each window's pace counted in useful hours, with its `Name` (Fable's ruling 6).
 - The owner's zone is `Configure.TimeZone`, the system's until one is set (ruling 3); a configured name is resolved in jiff's bundled zone database, so it resolves alike on every host and in every build.
