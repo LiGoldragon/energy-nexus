@@ -6,7 +6,7 @@
 pub mod generated;
 pub use generated::memory::*;
 pub use generated::operation;
-pub use generated::operation::{LevelChange, Old, RedeemOccasion};
+pub use generated::operation::{LevelChange, Old};
 
 mod usefulness;
 pub use usefulness::{ScheduleChecking, SpanReading, UsefulTime};
@@ -1005,43 +1005,11 @@ impl Configuring for Memory {
         &self.configuration
     }
 }
-/// The redeem rule (vision energy-nexus, "The redeem rule"): a Codex reset
-/// is redeemed when the provider says usage is not allowed and work is
-/// waiting, or within RedeemExpiring minutes of its expiry with the week at
-/// least RedeemUsedAtLeast used; the reset redeemed is the available one
-/// expiring soonest.
 pub trait Redeeming {
-    /// Whether the rule redeems, on `occasion`: a `Redeem` asked of the
-    /// Nexus is work waiting, so the provider's refusal grounds it as well as
-    /// an expiring reset; the expiry alarm has the expiring reset alone.
-    fn redeem_decision(&self, provider: &Provider, occasion: &RedeemOccasion, now: i64) -> RedeemDecision;
-    /// The soonest available reset and when it comes within RedeemExpiring
-    /// of its expiry: what the expiry alarm is set for. None when the
-    /// provider holds no available reset.
-    fn redeem_due(&self, provider: &Provider) -> Option<DueRedemption>;
-}
-/// A reset and the instant, Unix seconds, it comes within RedeemExpiring of
-/// its expiry.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DueRedemption {
-    pub reset_id: signal_energy_nexus::ResetId,
-    pub at: i64,
+    fn redeem_decision(&self, provider: &Provider, now: i64) -> RedeemDecision;
 }
 impl Redeeming for Memory {
-    fn redeem_due(&self, provider: &Provider) -> Option<DueRedemption> {
-        let latest = self.latest(provider)?;
-        latest
-            .reading
-            .reset_vector
-            .iter()
-            .filter(|reset| reset.reset_status == ResetStatus::Available)
-            .min_by_key(|reset| reset.expires.0.0)
-            .map(|reset| DueRedemption {
-                reset_id: reset.reset_id.clone(),
-                at: reset.expires.0.0 - self.configuration.redeem_expiring.0.0 * 60,
-            })
-    }
-    fn redeem_decision(&self, provider: &Provider, occasion: &RedeemOccasion, now: i64) -> RedeemDecision {
+    fn redeem_decision(&self, provider: &Provider, now: i64) -> RedeemDecision {
         if provider != &Provider::Codex {
             return RedeemDecision::Refused("only Codex supplies resets".into());
         }
@@ -1065,23 +1033,15 @@ impl Redeeming for Memory {
             .find(|window| window.name == signal_energy_nexus::Name::Week)
             .map(|window| window.used.0.0)
             .unwrap_or(0);
-        let expiring = reset.expires.0.0 - now <= self.configuration.redeem_expiring.0.0 * 60
-            && week_used >= self.configuration.redeem_used_at_least.0.0;
-        let refused_with_work_waiting =
-            *occasion == RedeemOccasion::Asked && !latest.reading.allowed.0;
-        if expiring || refused_with_work_waiting {
+        let expiring = reset.expires.0.0 - now <= self.configuration.redeem_expiring.0.0 * 60;
+        if !latest.reading.allowed.0
+            || (expiring && week_used >= self.configuration.redeem_used_at_least.0.0)
+        {
             RedeemDecision::Allowed(reset)
         } else {
-            RedeemDecision::Refused(match occasion {
-                RedeemOccasion::Asked => {
-                    "usage is allowed and the soonest reset is outside the configured rule".into()
-                }
-                RedeemOccasion::Expiring => {
-                    "the soonest reset is not within RedeemExpiring of its expiry, or the week \
-                     is used less than RedeemUsedAtLeast"
-                        .into()
-                }
-            })
+            RedeemDecision::Refused(
+                "usage is allowed and the soonest reset is outside the configured rule".into(),
+            )
         }
     }
 }
@@ -1172,84 +1132,9 @@ mod tests {
         let mut m = Memory::default();
         m.remember(reading(false, 10));
         assert!(matches!(
-            m.redeem_decision(&Provider::Codex, &RedeemOccasion::Asked, 100),
+            m.redeem_decision(&Provider::Codex, 100),
             RedeemDecision::Allowed(_)
         ))
-    }
-    /// A reset three days from its expiry, the provider refusing usage.
-    fn refused_with_a_distant_reset() -> Memory {
-        let mut m = Memory::default();
-        let mut refused = reading(false, 10);
-        refused.reset_vector[0].expires = Expires(Instant(100 + 3 * 86_400));
-        m.remember(refused);
-        m
-    }
-    #[test]
-    fn the_expiry_alarm_alone_does_not_redeem_on_the_providers_refusal() {
-        // Work waiting is known only from a Redeem asked; the alarm has the
-        // expiring reset alone, and this one is days from its expiry.
-        let m = refused_with_a_distant_reset();
-        assert!(matches!(
-            m.redeem_decision(&Provider::Codex, &RedeemOccasion::Expiring, 100),
-            RedeemDecision::Refused(_)
-        ));
-        assert!(matches!(
-            m.redeem_decision(&Provider::Codex, &RedeemOccasion::Asked, 100),
-            RedeemDecision::Allowed(_)
-        ));
-    }
-    #[test]
-    fn an_expiring_reset_is_redeemed_on_its_alarm_once_the_week_is_used() {
-        let mut m = Memory::default();
-        m.remember(reading(true, 10));
-        assert!(matches!(
-            m.redeem_decision(&Provider::Codex, &RedeemOccasion::Expiring, 100),
-            RedeemDecision::Allowed(reset) if reset.reset_id.0 == "soon"
-        ));
-        // A week used less than RedeemUsedAtLeast (1 percent) keeps it.
-        let mut unused = Memory::default();
-        unused.remember(reading(true, 0));
-        assert!(matches!(
-            unused.redeem_decision(&Provider::Codex, &RedeemOccasion::Expiring, 100),
-            RedeemDecision::Refused(_)
-        ));
-    }
-    #[test]
-    fn the_redeem_is_due_redeem_expiring_before_the_soonest_available_reset_expires() {
-        let mut m = Memory::default();
-        let mut held = reading(true, 10);
-        held.reset_vector = vec![
-            Reset {
-                reset_id: signal_energy_nexus::ResetId("later".into()),
-                reset_status: ResetStatus::Available,
-                expires: Expires(Instant(500_000)),
-            },
-            Reset {
-                reset_id: signal_energy_nexus::ResetId("sooner".into()),
-                reset_status: ResetStatus::Available,
-                expires: Expires(Instant(400_000)),
-            },
-            Reset {
-                reset_id: signal_energy_nexus::ResetId("spent".into()),
-                reset_status: ResetStatus::Redeemed,
-                expires: Expires(Instant(300_000)),
-            },
-        ];
-        m.remember(held);
-        let window = m.configuration().redeem_expiring.0 .0 * 60;
-        assert_eq!(
-            m.redeem_due(&Provider::Codex),
-            Some(DueRedemption {
-                reset_id: signal_energy_nexus::ResetId("sooner".into()),
-                at: 400_000 - window,
-            })
-        );
-        assert_eq!(m.redeem_due(&Provider::Claude), None, "no reading held");
-        let mut none = Memory::default();
-        let mut bare = reading(true, 10);
-        bare.reset_vector.clear();
-        none.remember(bare);
-        assert_eq!(none.redeem_due(&Provider::Codex), None, "no reset available");
     }
     #[test]
     fn pace_compares_week_usage_to_spend_by_target() {

@@ -1,12 +1,11 @@
 mod schedule;
 
 use energy_nexus_core::operation::{
-    Faulting_Data, Operation, Outcome as OperationOutcome, RedeemOccasion, Redeeming_Data,
-    Reminding_Data,
+    Faulting_Data, Operation, Outcome as OperationOutcome, Reminding_Data,
 };
 use energy_nexus_core::{
-    Configuring, DueRedemption, Levelling, Memory, NotCarried, OwnerZone, Pacing, RedeemDecision,
-    Redeeming, Remembering, Reminding, SessionFault,
+    Configuring, Levelling, Memory, NotCarried, OwnerZone, Pacing, RedeemDecision, Redeeming, Remembering,
+    Reminding, SessionFault,
 };
 use energy_nexus_emission::{
     ClaudeUsage, CodexConsumeReset, CodexRateLimits, Consumption, Delivery, Emission, Failure,
@@ -190,12 +189,9 @@ impl Nexus {
                     _ => OperationOutcome::Failed(Refused::ProviderDown(provider)),
                 }
             }
-            Operation::Redeeming(Redeeming_Data {
-                provider,
-                redeem_occasion,
-            }) => {
+            Operation::Redeeming(provider) => {
                 let now = WallClock::default().unix_now();
-                match self.memory.redeem_decision(&provider, &redeem_occasion, now) {
+                match self.memory.redeem_decision(&provider, now) {
                     RedeemDecision::Allowed(reset) => {
                         let key = Idempotency(format!("energy:{}:{}", reset.reset_id.0, now));
                         match self.emit(Emission::CodexConsumeReset(CodexConsumeReset {
@@ -230,9 +226,7 @@ trait Acting {
     fn recall(&self, provider: Provider) -> Output;
     /// The reading held, for the journal: its age at `now`, or none held.
     fn held(&self, provider: &Provider, now: i64) -> String;
-    /// Redeems the provider's soonest available reset under the rule, on
-    /// `occasion`.
-    fn redeem(&mut self, provider: Provider, occasion: RedeemOccasion) -> Output;
+    fn redeem(&mut self, provider: Provider) -> Output;
 }
 impl Acting for Nexus {
     fn held(&self, provider: &Provider, now: i64) -> String {
@@ -276,15 +270,13 @@ impl Acting for Nexus {
                         _ => Output::Refused(Refused::ProviderDown(provider)),
                     };
                 };
-                // Subscribe gives readings and levels as they change: every
-                // new reading is pushed, with its level, moved or not.
-                let changed = Output::Changed(Changed_Data {
-                    provider: provider.clone(),
-                    level: change.latest.level.clone(),
-                    reading: reading.clone(),
-                });
-                push(&mut self.subscribers, &changed);
                 if change.old.0.as_ref() != Some(&change.latest.level) {
+                    let changed = Output::Changed(Changed_Data {
+                        provider: provider.clone(),
+                        level: change.latest.level.clone(),
+                        reading: reading.clone(),
+                    });
+                    push(&mut self.subscribers, &changed);
                     for reminder in self.memory.reminders_for(&provider, &change.latest.level) {
                         let _ = self.attempt(Operation::Reminding(Reminding_Data {
                             reminder,
@@ -323,11 +315,8 @@ impl Acting for Nexus {
             _ => Output::Refused(Refused::ProviderDown(provider)),
         }
     }
-    fn redeem(&mut self, provider: Provider, occasion: RedeemOccasion) -> Output {
-        match self.attempt(Operation::Redeeming(Redeeming_Data {
-            provider,
-            redeem_occasion: occasion,
-        })) {
+    fn redeem(&mut self, provider: Provider) -> Output {
+        match self.attempt(Operation::Redeeming(provider)) {
             OperationOutcome::Redeemed(reset) => Output::Redeemed(reset),
             OperationOutcome::Failed(refused) => Output::Refused(refused),
             _ => Output::Refused(Refused::NoReset),
@@ -354,43 +343,6 @@ impl Reads for Daemon {
         let down = Output::Refused(Refused::ProviderDown(provider.clone()));
         tokio::task::spawn_blocking(move || match nexus.lock() {
             Ok(nexus) => nexus.recall(provider),
-            Err(_) => Output::Refused(Refused::ProviderDown(provider)),
-        })
-        .await
-        .unwrap_or(down)
-    }
-    async fn due(&self, provider: Provider) -> Option<DueRedemption> {
-        let nexus = Arc::clone(&self.0);
-        tokio::task::spawn_blocking(move || {
-            nexus
-                .lock()
-                .ok()
-                .and_then(|nexus| nexus.memory.redeem_due(&provider))
-        })
-        .await
-        .ok()
-        .flatten()
-    }
-    /// The reset is redeemed without asking, as it is about to expire
-    /// (vision energy-management, "A usage reset"); the journal tells it.
-    async fn redeem(&self, provider: Provider) -> Output {
-        let nexus = Arc::clone(&self.0);
-        let down = Output::Refused(Refused::ProviderDown(provider.clone()));
-        tokio::task::spawn_blocking(move || match nexus.lock() {
-            Ok(mut nexus) => {
-                let outcome = nexus.redeem(provider.clone(), RedeemOccasion::Expiring);
-                match &outcome {
-                    Output::Redeemed(reset) => eprintln!(
-                        "energy-nexus: {provider:?} reset {} redeemed, within RedeemExpiring of \
-                         its expiry at {}",
-                        reset.reset_id.0, reset.expires.0 .0
-                    ),
-                    other => eprintln!(
-                        "energy-nexus: {provider:?} reset due to expire is not redeemed: {other:?}"
-                    ),
-                }
-                outcome
-            }
             Err(_) => Output::Refused(Refused::ProviderDown(provider)),
         })
         .await
@@ -536,12 +488,10 @@ impl Serving for Place {
         }
         {
             let nexus = Arc::clone(&nexus);
-            let events = events.clone();
             std::thread::spawn(move || {
                 for stream in meta.incoming().flatten() {
                     let nexus = Arc::clone(&nexus);
-                    let events = events.clone();
-                    std::thread::spawn(move || serve_meta(stream, nexus, events));
+                    std::thread::spawn(move || serve_meta(stream, nexus));
                 }
             });
         }
@@ -577,7 +527,7 @@ impl signal_energy_nexus::Answering for Public<'_> {
             .nexus
             .lock()
             .map_err(|_| Output::Refused(Refused::ProviderDown(provider.clone())))?;
-        match nexus.redeem(provider.clone(), RedeemOccasion::Asked) {
+        match nexus.redeem(provider.clone()) {
             Output::Redeemed(reset) => Ok(reset),
             other => Err(other),
         }
@@ -607,13 +557,7 @@ fn serve_public(
         }
     }
 }
-/// One meta call: a setting, saved before it is used; the schedule is told,
-/// so the reset due to be redeemed, and when, is asked again.
-fn serve_meta(
-    mut stream: UnixStream,
-    nexus: Arc<Mutex<Nexus>>,
-    events: tokio::sync::mpsc::UnboundedSender<Event>,
-) {
+fn serve_meta(mut stream: UnixStream, nexus: Arc<Mutex<Nexus>>) {
     let Ok(bytes) = stream.read_frame() else {
         return;
     };
@@ -638,9 +582,6 @@ fn serve_meta(
             ConfigureRefused::RuleRefused("memory unavailable".into()),
         ),
     };
-    if matches!(response, meta_signal_energy_nexus::Output::Configured(_)) {
-        let _ = events.send(Event::Configured);
-    }
     if let Ok(signal) = response.signalize() {
         let _ = stream.write_frame(signal.bytes());
     }
@@ -810,35 +751,6 @@ mod tests {
         (nexus, root)
     }
 
-    #[test]
-    fn every_new_reading_is_pushed_to_a_subscriber_its_level_moved_or_not() {
-        at(5_000);
-        let (mut nexus, root) = held_nexus("pushes-every-reading", Provider::Codex, 10, 4_700);
-        let translator = Translating::at(&nexus);
-        let (subscriber, mut pushed) = UnixStream::pair().unwrap();
-        pushed
-            .set_read_timeout(Some(std::time::Duration::from_secs(5)))
-            .unwrap();
-        nexus.subscribers.push(subscriber);
-        // Two readings, both Plenty: the level the held one has.
-        for (used, taken) in [(12, 4_800), (14, 4_900)] {
-            let mut fresh = reading(used);
-            fresh.at = signal_energy_nexus::At(Instant(taken));
-            translator.answers(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(
-                fresh.clone(),
-            )));
-            assert!(matches!(nexus.read(Provider::Codex), Output::Read(_)));
-            let frame = pushed.read_frame().expect("a reading is pushed");
-            match Signal::<Output>::from(frame).restore().unwrap() {
-                Output::Changed(changed) => {
-                    assert_eq!(changed.reading, fresh);
-                    assert_eq!(changed.level, signal_energy_nexus::Level::Plenty);
-                }
-                other => panic!("a reading is pushed as Changed, got {other:?}"),
-            }
-        }
-        let _ = std::fs::remove_dir_all(root);
-    }
     #[test]
     fn a_failed_reading_is_answered_with_the_reading_held_and_not_with_down() {
         at(5_000);
