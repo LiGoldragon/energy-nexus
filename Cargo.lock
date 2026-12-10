@@ -97,8 +97,18 @@ name = "datom-codec"
 version = "0.33.1"
 source = "git+https://github.com/LiGoldragon/datom-codec?rev=09a0526#09a0526949b043f921b6d3ce115b7f455291f2e2"
 dependencies = [
- "datom-codec-derive",
- "protos",
+ "datom-codec-derive 0.32.3",
+ "protos 0.33.0",
+ "rkyv",
+]
+
+[[package]]
+name = "datom-codec"
+version = "0.35.0"
+source = "git+https://github.com/LiGoldragon/datom-codec?rev=8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f#8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f"
+dependencies = [
+ "datom-codec-derive 0.33.0",
+ "protos 0.34.2",
  "rkyv",
 ]
 
@@ -113,6 +123,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "datom-codec-derive"
+version = "0.33.0"
+source = "git+https://github.com/LiGoldragon/datom-codec?rev=8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f#8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "deranged"
 version = "0.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -120,21 +140,21 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "energy-nexus-core"
-version = "0.5.2"
+version = "0.5.3"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.35.0",
  "energy-nexus-wire",
  "ethos-zero 28.0.0",
  "jiff",
  "meta-signal-energy-nexus",
  "rkyv",
  "signal-energy-nexus",
- "signal-flow 0.68.0",
+ "signal-flow",
 ]
 
 [[package]]
 name = "energy-nexus-daemon"
-version = "0.6.2"
+version = "0.6.3"
 dependencies = [
  "energy-nexus-core",
  "energy-nexus-emission",
@@ -145,16 +165,16 @@ dependencies = [
  "rkyv",
  "signal",
  "signal-energy-nexus",
- "signal-flow 0.68.0",
+ "signal-flow",
  "tempfile",
  "tokio",
 ]
 
 [[package]]
 name = "energy-nexus-emission"
-version = "0.6.0"
+version = "0.6.1"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.35.0",
  "ethos-zero 28.0.0",
  "rkyv",
  "signal",
@@ -163,21 +183,21 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-translator"
-version = "0.7.0"
+version = "0.7.1"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.35.0",
  "energy-nexus-emission",
  "energy-nexus-wire",
  "ethos-zero 28.0.0",
  "jiff",
  "meta-signal-energy-nexus",
  "nix",
- "protos",
+ "protos 0.34.2",
  "rkyv",
  "serde_json",
  "signal",
  "signal-energy-nexus",
- "signal-flow 0.68.0",
+ "signal-flow",
  "tempfile",
  "time",
  "ureq",
@@ -185,7 +205,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-wire"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "nix",
  "rkyv",
@@ -214,24 +234,10 @@ name = "ethos-zero"
 version = "22.0.0"
 source = "git+https://github.com/LiGoldragon/ethos-zero?rev=1976e45#1976e45fe1edfd5676cb33919dba1ec20c785a02"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.33.1",
  "prettyplease",
  "proc-macro2",
- "protos",
- "quote",
- "rkyv",
- "syn 3.0.9",
-]
-
-[[package]]
-name = "ethos-zero"
-version = "27.0.0"
-source = "git+https://github.com/LiGoldragon/ethos-zero?rev=8c95310#8c95310c4c372cfe115cdebc3e85021b98cf2974"
-dependencies = [
- "datom-codec",
- "prettyplease",
- "proc-macro2",
- "protos",
+ "protos 0.33.0",
  "quote",
  "rkyv",
  "syn 3.0.9",
@@ -242,10 +248,24 @@ name = "ethos-zero"
 version = "28.0.0"
 source = "git+https://github.com/LiGoldragon/ethos-zero?rev=970459d#970459d100ddee5f62a76c05642ecfabefba6329"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.33.1",
  "prettyplease",
  "proc-macro2",
- "protos",
+ "protos 0.33.0",
+ "quote",
+ "rkyv",
+ "syn 3.0.9",
+]
+
+[[package]]
+name = "ethos-zero"
+version = "32.4.0"
+source = "git+https://github.com/LiGoldragon/ethos-zero?rev=689ad7551f02b832ba7f4cab983f062aad305a39#689ad7551f02b832ba7f4cab983f062aad305a39"
+dependencies = [
+ "datom-codec 0.35.0",
+ "prettyplease",
+ "proc-macro2",
+ "protos 0.34.2",
  "quote",
  "rkyv",
  "syn 3.0.9",
@@ -276,12 +296,12 @@ dependencies = [
 
 [[package]]
 name = "flow-ethos"
-version = "0.54.3"
-source = "git+https://github.com/LiGoldragon/flow?rev=062ef9e1#062ef9e14abbf6552b257e9ce7e1c22f5bc00c27"
+version = "0.60.0"
+source = "git+https://github.com/LiGoldragon/flow?rev=19f23325c3f6a9a9d85af228b47d2563b073f38f#19f23325c3f6a9a9d85af228b47d2563b073f38f"
 dependencies = [
- "datom-codec",
- "ethos-zero 22.0.0",
- "protos",
+ "datom-codec 0.35.0",
+ "ethos-zero 32.4.0",
+ "protos 0.34.2",
  "rkyv",
 ]
 
@@ -458,12 +478,12 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-energy-nexus"
-version = "0.7.1"
-source = "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=a159fa432eb16ecd801f328768459b233f35297c#a159fa432eb16ecd801f328768459b233f35297c"
+version = "0.7.2"
+source = "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=a4f518fd19215ecd34ff377730eae04255980880#a4f518fd19215ecd34ff377730eae04255980880"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.35.0",
  "ethos-zero 28.0.0",
- "protos",
+ "protos 0.34.2",
  "rkyv",
  "signal",
  "signal-energy-nexus",
@@ -580,6 +600,14 @@ dependencies = [
 name = "protos"
 version = "0.33.0"
 source = "git+https://github.com/LiGoldragon/protos?rev=c93b598#c93b598025984f8a73e70aa18b8e8a6fdfdfdfd8"
+dependencies = [
+ "rkyv",
+]
+
+[[package]]
+name = "protos"
+version = "0.34.2"
+source = "git+https://github.com/LiGoldragon/protos?rev=88d3cdb6a59ac7399c81a672e2c469a85e4743cb#88d3cdb6a59ac7399c81a672e2c469a85e4743cb"
 dependencies = [
  "rkyv",
 ]
@@ -785,51 +813,39 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "signal"
-version = "11.0.0"
-source = "git+https://github.com/LiGoldragon/signal?rev=6d4eb74#6d4eb74a238ea4a6149bd12c42a8c06aec01b154"
+version = "11.2.1"
+source = "git+https://github.com/LiGoldragon/signal?rev=da0352941e31ec1f6551332ec2fc4504790ae627#da0352941e31ec1f6551332ec2fc4504790ae627"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.35.0",
  "ethos-zero 22.0.0",
- "protos",
+ "futures-core",
+ "protos 0.34.2",
  "rkyv",
  "thiserror",
 ]
 
 [[package]]
 name = "signal-energy-nexus"
-version = "0.8.0"
-source = "git+https://github.com/LiGoldragon/signal-energy-nexus?rev=87f3c38a820d747e2c65f417e74412a92be0bb7e#87f3c38a820d747e2c65f417e74412a92be0bb7e"
+version = "0.8.1"
+source = "git+https://github.com/LiGoldragon/signal-energy-nexus?rev=3ff43e10a3b60827748c3b66b90d8f0b717a24e2#3ff43e10a3b60827748c3b66b90d8f0b717a24e2"
 dependencies = [
- "datom-codec",
+ "datom-codec 0.35.0",
  "ethos-zero 28.0.0",
- "protos",
+ "protos 0.34.2",
  "rkyv",
  "signal",
- "signal-flow 61.0.0",
+ "signal-flow",
 ]
 
 [[package]]
 name = "signal-flow"
-version = "0.68.0"
-source = "git+https://github.com/LiGoldragon/signal-flow?rev=319e3c3f8502e1c4356bd499bf8949905e6fd3c8#319e3c3f8502e1c4356bd499bf8949905e6fd3c8"
+version = "0.90.0"
+source = "git+https://github.com/LiGoldragon/flow?rev=19f23325c3f6a9a9d85af228b47d2563b073f38f#19f23325c3f6a9a9d85af228b47d2563b073f38f"
 dependencies = [
- "datom-codec",
- "ethos-zero 27.0.0",
+ "datom-codec 0.35.0",
+ "ethos-zero 32.4.0",
  "flow-ethos",
- "protos",
- "rkyv",
- "signal",
-]
-
-[[package]]
-name = "signal-flow"
-version = "61.0.0"
-source = "git+https://github.com/LiGoldragon/signal-flow?rev=4871bb81c1119fe72dc76168a97e1e576411b831#4871bb81c1119fe72dc76168a97e1e576411b831"
-dependencies = [
- "datom-codec",
- "ethos-zero 22.0.0",
- "flow-ethos",
- "protos",
+ "protos 0.34.2",
  "rkyv",
  "signal",
 ]

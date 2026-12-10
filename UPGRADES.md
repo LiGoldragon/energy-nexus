@@ -1,5 +1,17 @@
 # Upgrades
 
+## 0.6.3 — Flow 0.97's contract; a reminder is Signal on Flow's socket
+
+Wire 0.5.1, emission 0.6.1, core 0.5.3, daemon 0.6.3, translator 0.7.1. On signal-energy-nexus 0.8.1 (`3ff43e1`) and meta-signal-energy-nexus 0.7.2 (`a4f518f`).
+
+**Flow's contract as Flow speaks it.** The translator speaks signal-flow 0.90.0, the contract inside the `flow` repository at `19f2332`, which the Flow Nexus 0.97.1 to 0.97.3 is built with (digest `-3381104060865735048`), where it spoke the standalone signal-flow 0.68.0 (digest `-2011254617036614392`), which Flow has refused at the greeting since 21 November, so no turn end reached Energy and its readings went stale. Signal 11.2.1 (`da03529`), Datom Codec 0.35.0 (`8c83c8e`) and Protos `88d3cdb` are Flow's, written once in the workspace by the rev strings Flow writes. The turn-end subscription is unchanged in shape.
+
+**A reminder is Signal.** A reminder, and a Session spent out, is a Notice sent on `flow.sock` at the place: its own connection, the greeting, `Send` of a `TargetedRequest` (`Addressed.<recipient>`, `Notice.«…»`), and Flow's one answer, `SendAccepted` the notice sent; any other answer, a refused greeting or no Flow is the notice down, told on the translator's journal with the answer. Each read of Flow's answers waits the greeting wait. No program is run for it: `Configure.Program.Flow` is refused (`ConfigureRefused.RuleRefused`), and a Flow program kept in `energy-translator.rkyv` is carried and not read (its format is unchanged).
+
+**The dependency boundary.** Flow's library crate, flow-ethos, which the reminder `Address` comes from, depends on Datom Codec and Protos; the daemon's dependency check reads its tree without that crate, so a text dependency of Energy's own still fails it.
+
+**Deployment.** The translator and the daemon deploy together, with Flow 0.97.1 to 0.97.3 at the place. Flow 0.98.0 speaks another contract, a faculty in place of an address, and needs Energy's next pin. Memory is unchanged.
+
 ## 0.6.2 — a new memory spends each provider a day before its reset
 
 Core 0.5.2, daemon 0.6.2. A memory made new, with no `energy.rkyv` yet, gives Claude and Codex the target `SpendBy.{ 24 100 }`, the whole week spent a day before it resets (vision energy-management, "Usage is meant to be spent"), where it gave `Even`. A memory on disk keeps the targets it holds, and `Configure.Target` sets one as before. Memory is unchanged.

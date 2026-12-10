@@ -18,7 +18,10 @@
       checks.nexus-dependency-boundary = rust.craneLib.mkCargoDerivation {
         pname = "energy-nexus-dependency-boundary"; version = "0.1.0"; src = source; inherit cargoArtifacts;
         buildPhaseCargoCommand = ''
-          cargo tree --locked -p energy-nexus-daemon -e normal > daemon-tree
+          # Flow's library types (the reminder Address) come with Flow's own
+          # crate, flow-ethos, which depends on Datom Codec and Protos; the
+          # daemon uses neither, so the tree is read without that crate.
+          cargo tree --locked -p energy-nexus-daemon -e normal --prune flow-ethos > daemon-tree
           if grep -E 'datom-codec|serde_json|protos' daemon-tree; then
             echo "text or JSON dependency reached the Nexus process" >&2
             exit 1

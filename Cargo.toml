@@ -7,10 +7,15 @@ edition = "2021"
 rust-version = "1.89"
 
 [workspace.dependencies]
-signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "87f3c38a820d747e2c65f417e74412a92be0bb7e", default-features = false }
-meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "a159fa432eb16ecd801f328768459b233f35297c", default-features = false }
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "6d4eb74", default-features = false }
-signal-flow = { git = "https://github.com/LiGoldragon/signal-flow", rev = "319e3c3f8502e1c4356bd499bf8949905e6fd3c8", default-features = false }
+signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "3ff43e10a3b60827748c3b66b90d8f0b717a24e2", default-features = false }
+meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "a4f518fd19215ecd34ff377730eae04255980880", default-features = false }
+# Flow 0.97.1 to 0.97.3, at main: the in-tree contract the Flow Nexus speaks
+# (signal-flow 0.90.0), and the Signal, Datom Codec and Protos it is built on,
+# written by the rev strings Flow writes, so one of each stands in the graph.
+signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "19f23325c3f6a9a9d85af228b47d2563b073f38f", default-features = false }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "da0352941e31ec1f6551332ec2fc4504790ae627", default-features = false }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f" }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb" }
 # The owner's time zone: the system's, or a configured IANA name read from the
 # bundled database, so a name resolves alike on every host and in every build.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }

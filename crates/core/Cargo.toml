@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-core"
-version = "0.5.2"
+version = "0.5.3"
 edition.workspace=true
 rust-version.workspace=true
 build = "build.rs"
@@ -16,7 +16,7 @@ meta-signal-energy-nexus.workspace=true
 energy-nexus-wire={path="../wire"}
 rkyv.workspace=true
 jiff.workspace=true
-datom-codec={git="https://github.com/LiGoldragon/datom-codec",rev="09a0526",optional=true}
+datom-codec={workspace=true,optional=true}
 
 [build-dependencies]
 ethos-zero={git="https://github.com/LiGoldragon/ethos-zero",rev="970459d"}

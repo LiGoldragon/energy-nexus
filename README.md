@@ -20,7 +20,6 @@ energy-translator main /run/user/1001/nexus/main ~/.local/state/nexus/main 30
 { main }
 energy-nexus 'Read.Codex'
 energy-nexus-meta 'Configure.RedeemExpiring.720'
-energy-nexus-meta 'Configure.Program.{ Flow /home/li/.local/bin/flow-nexus }'
 energy-nexus-meta 'Configure.Baseline.20'
 energy-nexus-meta 'Configure.Span.{ [ Monday Tuesday Wednesday Thursday Friday Saturday Sunday ] 8 22 100 }'
 energy-nexus-meta 'Configure.Override.{ 1794859200 1794866400 0 }'
@@ -48,6 +47,6 @@ Energy reads a provider on three events and never on an interval:
 
 When nothing happens, nothing is read.
 
-The configured Flow program is run with one argument, the `Send` datom, and reaches the Flow Nexus at the place its own configuration names: once Flow 0.53.3 is at main, Home's `~/.local/bin/flow-nexus` is Flow 0.53.3's `flow-nexus`, which reads `~/.config/nexus/flow-nexus.datom`, `{ main }`.
+A reminder, and a Session spent out, is a Notice the translator sends to the Flow Nexus at the place as Signal on `flow.sock`, as the turn-end subscription is: a connection of its own, the same greeting, one `Send.{ Addressed.<recipient> Notice.«…» }` of signal-flow 0.90.0 (the contract inside the `flow` repository, Flow 0.97.1 to 0.97.3), and Flow's one answer, each read waiting the greeting wait. `SendAccepted` is the notice sent; any other answer, a refused greeting or no Flow at the place is the notice down, told on the translator's journal. No Flow program is run: `Configure.Program.Flow` is refused, and a Flow program kept in `energy-translator.rkyv` is no longer read.
 
 An explicit `Redeem.Codex` is treated as evidence that work is waiting. It never redeems a later available reset while an earlier one stands. Tests use recorded provider documents and a fake Flow peer; they do not read live providers or consume a real reset.

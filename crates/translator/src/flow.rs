@@ -219,6 +219,62 @@ impl SubscribesToFlow for ObserveTurnEnds {
     }
 }
 
+/// One notice to one recipient through the Flow Nexus at the place: Signal
+/// on Flow's socket, as the subscription is, never text through a program.
+/// A connection of its own carries the greeting, one `Send` and Flow's one
+/// answer; `SendAccepted` is the notice admitted.
+pub struct Notice {
+    pub recipient: signal_flow::Address,
+    pub text: String,
+}
+/// Why Flow did not admit a notice.
+#[derive(Debug)]
+pub enum NoticeFailure {
+    /// The connection was not greeted: Flow absent, or on another contract.
+    Ungreeted(SubscriptionFailure),
+    /// The `Send` was not written, or no answer was read within the wait.
+    Unanswered(String),
+    /// Flow answered, and the answer is not an admission.
+    NotAdmitted(String),
+}
+impl std::fmt::Display for NoticeFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Ungreeted(failure) => write!(formatter, "not greeted: {failure}"),
+            Self::Unanswered(reason) => write!(formatter, "unanswered: {reason}"),
+            Self::NotAdmitted(answer) => write!(formatter, "not admitted: {answer}"),
+        }
+    }
+}
+/// Sends itself to the Flow Nexus on its ordinary socket. Each read of
+/// Flow's answers, the greeting's receipt and the answer to the `Send`,
+/// waits at most the configured greeting wait.
+pub trait NotifiesFlow {
+    fn notify(&self, socket: &Path, wait: GreetingWait) -> Result<(), NoticeFailure>;
+}
+impl NotifiesFlow for Notice {
+    fn notify(&self, socket: &Path, wait: GreetingWait) -> Result<(), NoticeFailure> {
+        let send = signal_flow::Input::Send(signal_flow::TargetedRequest {
+            target: signal_flow::Target::Addressed(self.recipient.clone()),
+            sendable_request: signal_flow::SendableRequest::Notice(self.text.clone()),
+        });
+        let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&send)
+            .map_err(|error| NoticeFailure::Unanswered(error.to_string()))?;
+        let mut flow = UnixStream::connect(socket)
+            .map_err(|error| NoticeFailure::Ungreeted(error.into()))?;
+        flow.greet_flow(wait).map_err(NoticeFailure::Ungreeted)?;
+        let unanswered = |error: std::io::Error| NoticeFailure::Unanswered(error.to_string());
+        flow.write_flow_frame(&bytes).map_err(unanswered)?;
+        flow.set_read_timeout(Some(wait.duration())).map_err(unanswered)?;
+        let frame = flow.read_flow_frame().map_err(unanswered)?;
+        match rkyv::from_bytes::<signal_flow::Output, rkyv::rancor::Error>(&frame) {
+            Ok(signal_flow::Output::SendAccepted(_)) => Ok(()),
+            Ok(answer) => Err(NoticeFailure::NotAdmitted(format!("{answer:?}"))),
+            Err(error) => Err(NoticeFailure::Unanswered(error.to_string())),
+        }
+    }
+}
+
 /// The watch on Flow's socket in the place's runtime directory. It names
 /// the socket moved to its name (`IN_MOVED_TO`) and nothing else: every
 /// Nexus at a place makes its socket under a temporary name and renames it

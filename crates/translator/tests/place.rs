@@ -190,18 +190,20 @@ fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_configured()
             claude_credentials: ClaudeCredentials(Some("/home/li/.claude/.credentials.json".into())),
         }
     );
-    // activation-places.md step 6, as energy-nexus-meta sends it
+    // A program configured, as energy-nexus-meta sends it (activation-places.md
+    // step 6 set the Flow program, which reminders no longer use: they reach
+    // Flow on its socket as Signal).
     use datom_codec::Datomizable;
     use protos::{Protosizable, Textualizable};
     let set = meta_signal_energy_nexus::Set::Program(meta_signal_energy_nexus::Program_Data {
-        program: meta_signal_energy_nexus::Program::Flow,
-        path: meta_signal_energy_nexus::Path("/home/li/.local/bin/flow-nexus".into()),
+        program: meta_signal_energy_nexus::Program::Codex,
+        path: meta_signal_energy_nexus::Path("/home/li/.nix-profile/bin/codex".into()),
     });
     let text = meta_signal_energy_nexus::Input::Configure(set.clone())
         .datomize(Vec::new())
         .protosize()
         .textualize();
-    println!("step 6 text: {text}");
+    println!("configure text: {text}");
     let mut meta = UnixStream::connect(shared.place.meta_translator()).unwrap();
     meta.write_frame(text.as_bytes()).unwrap();
     let answer = String::from_utf8(meta.read_frame().unwrap()).unwrap();
@@ -211,8 +213,8 @@ fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_configured()
         .textualize();
     assert_eq!(answer, configured);
     assert_eq!(
-        read().flow_program.0.as_deref(),
-        Some("/home/li/.local/bin/flow-nexus")
+        read().codex_program.0.as_deref(),
+        Some("/home/li/.nix-profile/bin/codex")
     );
     assert!(running.stop().success());
 }

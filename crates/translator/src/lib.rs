@@ -300,35 +300,12 @@ impl Emittable<Translator> for ClaudeUsage {
 }
 impl Emittable<Translator> for Send {
     fn emit(&self, translator: &Translator) -> Delivery {
-        let program = translator
-            .programs
-            .lock()
-            .ok()
-            .and_then(|programs| programs.flow_program.0.clone());
-        if program.as_deref().is_some_and(|program| {
-            send_reminder(program, &self.recipient, &self.provider, &self.level)
-        }) {
-            Delivery::Sent
-        } else {
-            Delivery::Down
-        }
+        translator.notify(&self.recipient, reminder_notice(&self.provider, &self.level))
     }
 }
 impl Emittable<Translator> for SendFault {
     fn emit(&self, translator: &Translator) -> Delivery {
-        let program = translator
-            .programs
-            .lock()
-            .ok()
-            .and_then(|programs| programs.flow_program.0.clone());
-        if program
-            .as_deref()
-            .is_some_and(|program| send_fault(program, &self.recipient, &self.provider))
-        {
-            Delivery::Sent
-        } else {
-            Delivery::Down
-        }
+        translator.notify(&self.recipient, fault_notice(&self.provider))
     }
 }
 impl Translator {
@@ -342,6 +319,24 @@ impl Translator {
     /// The Flow Nexus at the same place: its ordinary socket.
     pub fn flow_socket(&self) -> std::path::PathBuf {
         self.place.runtime.join("flow.sock")
+    }
+    /// One notice to one recipient, through the Flow Nexus at the place; a
+    /// notice Flow does not admit is told on the journal and is `Down`.
+    fn notify(&self, recipient: &signal_energy_nexus::Recipient, text: String) -> Delivery {
+        let notice = flow::Notice {
+            recipient: recipient.0.clone(),
+            text,
+        };
+        match flow::NotifiesFlow::notify(&notice, &self.flow_socket(), self.greeting_wait) {
+            Ok(()) => Delivery::Sent,
+            Err(failure) => {
+                eprintln!(
+                    "energy-translator: Flow did not admit the notice to {:?}, «{}»: {failure}",
+                    notice.recipient, notice.text
+                );
+                Delivery::Down
+            }
+        }
     }
     /// Holds the daemon's `TurnEnds` open for as long as the daemon does:
     /// subscribes to Flow's turn ends at the place, hands each frame on as an
@@ -396,8 +391,12 @@ impl Translator {
                 meta_signal_energy_nexus::Program::Codex => {
                     candidate.codex_program = CodexProgram(Some(value.path.0.clone()))
                 }
+                // Reminders reach Flow on its socket at the place, as
+                // Signal: no Flow program is run, and none is kept.
                 meta_signal_energy_nexus::Program::Flow => {
-                    candidate.flow_program = FlowProgram(Some(value.path.0.clone()))
+                    return Err("no Flow program is used: reminders reach the Flow Nexus on \
+                                its socket at the place, as Signal"
+                        .into())
                 }
             },
             meta_signal_energy_nexus::Set::Credentials(value) => {
@@ -806,36 +805,6 @@ fn fault_notice(provider: &Provider) -> String {
         "Energy {provider:?} Session is spent out: a fault in the pace of work."
     )
 }
-/// Sends one reminder through the configured Flow client, as Flow's own
-/// typed `Send`, written as its datom.
-fn send_reminder(
-    program: &str,
-    recipient: &signal_energy_nexus::Recipient,
-    provider: &Provider,
-    level: &Level,
-) -> bool {
-    send_notice(program, recipient, reminder_notice(provider, level))
-}
-/// Tells one recipient a provider's Session is spent out, the same way.
-fn send_fault(program: &str, recipient: &signal_energy_nexus::Recipient, provider: &Provider) -> bool {
-    send_notice(program, recipient, fault_notice(provider))
-}
-fn send_notice(program: &str, recipient: &signal_energy_nexus::Recipient, notice: String) -> bool {
-    use datom_codec::Datomizable;
-    use protos::{Compactable, Protosizable};
-    let send = signal_flow::Input::Send(signal_flow::SendRequest {
-        address: recipient.0.clone(),
-        sendable_message: signal_flow::SendableMessage::Soft(signal_flow::SendableRequest::Notice(
-            notice,
-        )),
-    });
-    let datom = send.datomize(Vec::new()).protosize().compact();
-    Command::new(program)
-        .arg(datom)
-        .status()
-        .map(|status| status.success())
-        .unwrap_or(false)
-}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -985,84 +954,139 @@ mod tests {
             .iter()
             .all(|window| window.name != Name::FableWeek));
     }
-    #[test]
-    fn flow_reminder_fixture_records_one_soft_notice() {
-        use std::os::unix::fs::PermissionsExt;
-        let _program = FIXTURE_PROGRAM.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        let directory = tempfile::tempdir().unwrap();
-        let log = directory.path().join("flow-nexus.log");
-        let program = directory.path().join("flow-nexus");
-        std::fs::write(
-            &program,
-            format!(
-                r#"#!/bin/sh
-printf '%s\n' "$1" > {}
-"#,
-                log.display()
-            ),
-        )
-        .unwrap();
-        let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-        permissions.set_mode(0o700);
-        std::fs::set_permissions(&program, permissions).unwrap();
-        let recipient = signal_energy_nexus::Recipient(signal_energy_nexus::Address {
+    /// A translator at a place in `directory`, where a fake Flow listens.
+    fn placed(directory: &std::path::Path) -> Translator {
+        Translator::client(Place {
+            name: energy_nexus_wire::PlaceName("test".into()),
+            runtime: directory.into(),
+            state: directory.into(),
+        })
+    }
+    fn recipient() -> signal_energy_nexus::Recipient {
+        signal_energy_nexus::Recipient(signal_energy_nexus::Address {
             aspect: signal_flow::Aspect::Mind,
             topic: signal_flow::Topic("energyNexus".into()),
             model: signal_flow::Model::Sol,
+        })
+    }
+    /// Flow at the place, as signal-flow 0.90.0 plays it: greets one
+    /// connection, reads its one Input, answers `answer`, and hands the
+    /// Input to the test.
+    fn flow_answering(
+        translator: &Translator,
+        answer: signal_flow::Output,
+    ) -> std::sync::mpsc::Receiver<signal_flow::Input> {
+        use signal_flow::Contracted as _;
+        let listener = UnixListener::bind(translator.flow_socket()).unwrap();
+        let (taken, take) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut peer, _) = listener.accept().unwrap();
+            let greeting = rkyv::from_bytes::<signal_flow::Handshake, rkyv::rancor::Error>(
+                &peer.read_flow_frame().unwrap(),
+            )
+            .unwrap();
+            let receipt =
+                rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Input::receipt(&greeting))
+                    .unwrap();
+            peer.write_flow_frame(&receipt).unwrap();
+            let input = rkyv::from_bytes::<signal_flow::Input, rkyv::rancor::Error>(
+                &peer.read_flow_frame().unwrap(),
+            )
+            .unwrap();
+            let answer = rkyv::to_bytes::<rkyv::rancor::Error>(&answer).unwrap();
+            peer.write_flow_frame(&answer).unwrap();
+            let _ = taken.send(input);
         });
-        assert!(send_reminder(
-            program.to_str().unwrap(),
-            &recipient,
-            &Provider::Codex,
-            &Level::Low
-        ));
-        let transcript = std::fs::read_to_string(log).unwrap();
-        println!("flow reminder fixture: {}", transcript.trim());
-        assert_eq!(
-            transcript,
-            "Send.{ { Mind energyNexus Sol } Soft.Notice.«Energy Codex is Low.» }\n",
-            "the reminder is the datom it was before it was typed"
-        );
-        // The argument is an Input of the Flow contract Energy is built with,
-        // signal-flow 63.0.0: a Send to the configured recipient.
-        let input = Potential::<signal_flow::Input>::from(transcript.trim())
-            .actualize(&mut budget())
-            .expect("the reminder reads as a Flow Input");
-        match input {
-            signal_flow::Input::Send(send) => assert_eq!(send.address, recipient.0),
-            other => panic!("a reminder is a Send, got {other:?}"),
-        }
+        take
+    }
+    fn admitted() -> signal_flow::Output {
+        signal_flow::Output::SendAccepted(signal_flow::VisibleSendAcceptance {
+            request_id: signal_flow::RequestId("k7ph".into()),
+            delivery_id: signal_flow::DeliveryId(1821),
+            visible_delivery_state: signal_flow::VisibleDeliveryState::Queued,
+        })
+    }
+    fn notice_to(recipient: &signal_energy_nexus::Recipient, text: &str) -> signal_flow::Input {
+        signal_flow::Input::Send(signal_flow::TargetedRequest {
+            target: signal_flow::Target::Addressed(recipient.0.clone()),
+            sendable_request: signal_flow::SendableRequest::Notice(text.into()),
+        })
     }
     #[test]
-    fn a_spent_session_is_sent_as_a_fault_in_the_pace_of_work() {
-        use std::os::unix::fs::PermissionsExt;
-        let _program = FIXTURE_PROGRAM.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    fn a_reminder_is_one_notice_flow_admits_on_its_socket() {
         let directory = tempfile::tempdir().unwrap();
-        let log = directory.path().join("flow-nexus.log");
-        let program = directory.path().join("flow-nexus");
-        std::fs::write(
-            &program,
-            format!(
-                r#"#!/bin/sh
-printf '%s\n' "$1" > {}
-"#,
-                log.display()
-            ),
-        )
-        .unwrap();
-        let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-        permissions.set_mode(0o700);
-        std::fs::set_permissions(&program, permissions).unwrap();
-        let recipient = signal_energy_nexus::Recipient(signal_energy_nexus::Address {
-            aspect: signal_flow::Aspect::Mind,
-            topic: signal_flow::Topic("energyNexus".into()),
-            model: signal_flow::Model::Sol,
-        });
-        assert!(send_fault(program.to_str().unwrap(), &recipient, &Provider::Claude));
+        let translator = placed(directory.path());
+        let sent = flow_answering(&translator, admitted());
+        let delivery = Send {
+            recipient: recipient(),
+            provider: Provider::Codex,
+            level: Level::Low,
+        }
+        .emit(&translator);
+        assert_eq!(delivery, Delivery::Sent);
         assert_eq!(
-            std::fs::read_to_string(log).unwrap(),
-            "Send.{ { Mind energyNexus Sol } Soft.Notice.«Energy Claude Session is spent out: a fault in the pace of work.» }\n"
+            sent.recv_timeout(std::time::Duration::from_secs(5)).unwrap(),
+            notice_to(&recipient(), "Energy Codex is Low."),
+            "the reminder is Flow's typed Send of a Notice to the recipient's address"
         );
+    }
+    #[test]
+    fn a_spent_session_is_one_notice_of_the_fault_in_the_pace_of_work() {
+        let directory = tempfile::tempdir().unwrap();
+        let translator = placed(directory.path());
+        let sent = flow_answering(&translator, admitted());
+        let delivery = SendFault {
+            recipient: recipient(),
+            provider: Provider::Claude,
+        }
+        .emit(&translator);
+        assert_eq!(delivery, Delivery::Sent);
+        assert_eq!(
+            sent.recv_timeout(std::time::Duration::from_secs(5)).unwrap(),
+            notice_to(
+                &recipient(),
+                "Energy Claude Session is spent out: a fault in the pace of work."
+            )
+        );
+    }
+    #[test]
+    fn a_notice_flow_does_not_admit_is_down() {
+        let directory = tempfile::tempdir().unwrap();
+        let translator = placed(directory.path());
+        let sent = flow_answering(&translator, signal_flow::Output::Down(recipient().0));
+        let delivery = Send {
+            recipient: recipient(),
+            provider: Provider::Codex,
+            level: Level::Out,
+        }
+        .emit(&translator);
+        assert_eq!(delivery, Delivery::Down);
+        assert!(sent.recv_timeout(std::time::Duration::from_secs(5)).is_ok());
+    }
+    #[test]
+    fn a_notice_with_no_flow_at_the_place_is_down() {
+        let directory = tempfile::tempdir().unwrap();
+        let translator = placed(directory.path());
+        let delivery = Send {
+            recipient: recipient(),
+            provider: Provider::Codex,
+            level: Level::Fair,
+        }
+        .emit(&translator);
+        assert_eq!(delivery, Delivery::Down);
+    }
+    #[test]
+    fn the_flow_program_is_refused_since_reminders_reach_flow_as_signal() {
+        let directory = tempfile::tempdir().unwrap();
+        let translator = placed(directory.path());
+        let refused = translator.configure(&meta_signal_energy_nexus::Set::Program(
+            meta_signal_energy_nexus::Program_Data {
+                program: meta_signal_energy_nexus::Program::Flow,
+                path: meta_signal_energy_nexus::Path("/home/li/.local/bin/flow-nexus".into()),
+            },
+        ));
+        assert!(refused.is_err(), "a Flow program is no setting: {refused:?}");
+        assert!(!translator.place.translator_memory().exists(), "nothing is saved");
     }
     #[test]
     fn codex_app_server_is_reaped_after_its_answer() {
