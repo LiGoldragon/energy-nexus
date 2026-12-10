@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.6.5 — a reset about to expire is redeemed on its own alarm
+
+Core 0.5.5, daemon 0.6.5.
+
+A Codex reset left alone expired unredeemed: the rule ran only on an explicit `Redeem.Codex`. Now the daemon keeps a second wall-clock alarm per provider, set after each reading, at start and after each setting for the soonest available reset's expiry less RedeemExpiring (`Redeeming::redeem_due`, a `DueRedemption`). When it fires the reset is redeemed under the rule's expiring branch, the week at least RedeemUsedAtLeast used (vision energy-nexus, "The redeem rule"; vision energy-management: a reset about to expire is redeemed without asking), the provider is read again so the new reading is pushed, and the journal names the reset. A reset redeemed is not redeemed again on its alarm while the provider still names it available.
+
+The Operation's `Redeeming` carries its occasion, `Redeeming.{ Provider RedeemOccasion }`, `RedeemOccasion.[ Asked Expiring ]`: a `Redeem` asked of the Nexus is work waiting, so the provider's refusal grounds it as before; the alarm has the expiring reset alone. Waiting work from any other source is not read. The schedule's `Clock::alarm` names which alarm (`Alarm.[ WindowReset RedeemDue ]`). Memory is unchanged.
+
 ## 0.6.4 — every new reading is pushed
 
 Emission 0.6.2, core 0.5.4, daemon 0.6.4, translator 0.7.2. On signal-energy-nexus 0.9.0 (`9fa38f1`) and meta-signal-energy-nexus 0.7.3 (`97bdeb9`).

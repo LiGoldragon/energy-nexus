@@ -1,11 +1,12 @@
 mod schedule;
 
 use energy_nexus_core::operation::{
-    Faulting_Data, Operation, Outcome as OperationOutcome, Reminding_Data,
+    Faulting_Data, Operation, Outcome as OperationOutcome, RedeemOccasion, Redeeming_Data,
+    Reminding_Data,
 };
 use energy_nexus_core::{
-    Configuring, Levelling, Memory, NotCarried, OwnerZone, Pacing, RedeemDecision, Redeeming, Remembering,
-    Reminding, SessionFault,
+    Configuring, DueRedemption, Levelling, Memory, NotCarried, OwnerZone, Pacing, RedeemDecision,
+    Redeeming, Remembering, Reminding, SessionFault,
 };
 use energy_nexus_emission::{
     ClaudeUsage, CodexConsumeReset, CodexRateLimits, Consumption, Delivery, Emission, Failure,
@@ -189,9 +190,12 @@ impl Nexus {
                     _ => OperationOutcome::Failed(Refused::ProviderDown(provider)),
                 }
             }
-            Operation::Redeeming(provider) => {
+            Operation::Redeeming(Redeeming_Data {
+                provider,
+                redeem_occasion,
+            }) => {
                 let now = WallClock::default().unix_now();
-                match self.memory.redeem_decision(&provider, now) {
+                match self.memory.redeem_decision(&provider, &redeem_occasion, now) {
                     RedeemDecision::Allowed(reset) => {
                         let key = Idempotency(format!("energy:{}:{}", reset.reset_id.0, now));
                         match self.emit(Emission::CodexConsumeReset(CodexConsumeReset {
@@ -226,7 +230,9 @@ trait Acting {
     fn recall(&self, provider: Provider) -> Output;
     /// The reading held, for the journal: its age at `now`, or none held.
     fn held(&self, provider: &Provider, now: i64) -> String;
-    fn redeem(&mut self, provider: Provider) -> Output;
+    /// Redeems the provider's soonest available reset under the rule, on
+    /// `occasion`.
+    fn redeem(&mut self, provider: Provider, occasion: RedeemOccasion) -> Output;
 }
 impl Acting for Nexus {
     fn held(&self, provider: &Provider, now: i64) -> String {
@@ -317,8 +323,11 @@ impl Acting for Nexus {
             _ => Output::Refused(Refused::ProviderDown(provider)),
         }
     }
-    fn redeem(&mut self, provider: Provider) -> Output {
-        match self.attempt(Operation::Redeeming(provider)) {
+    fn redeem(&mut self, provider: Provider, occasion: RedeemOccasion) -> Output {
+        match self.attempt(Operation::Redeeming(Redeeming_Data {
+            provider,
+            redeem_occasion: occasion,
+        })) {
             OperationOutcome::Redeemed(reset) => Output::Redeemed(reset),
             OperationOutcome::Failed(refused) => Output::Refused(refused),
             _ => Output::Refused(Refused::NoReset),
@@ -345,6 +354,43 @@ impl Reads for Daemon {
         let down = Output::Refused(Refused::ProviderDown(provider.clone()));
         tokio::task::spawn_blocking(move || match nexus.lock() {
             Ok(nexus) => nexus.recall(provider),
+            Err(_) => Output::Refused(Refused::ProviderDown(provider)),
+        })
+        .await
+        .unwrap_or(down)
+    }
+    async fn due(&self, provider: Provider) -> Option<DueRedemption> {
+        let nexus = Arc::clone(&self.0);
+        tokio::task::spawn_blocking(move || {
+            nexus
+                .lock()
+                .ok()
+                .and_then(|nexus| nexus.memory.redeem_due(&provider))
+        })
+        .await
+        .ok()
+        .flatten()
+    }
+    /// The reset is redeemed without asking, as it is about to expire
+    /// (vision energy-management, "A usage reset"); the journal tells it.
+    async fn redeem(&self, provider: Provider) -> Output {
+        let nexus = Arc::clone(&self.0);
+        let down = Output::Refused(Refused::ProviderDown(provider.clone()));
+        tokio::task::spawn_blocking(move || match nexus.lock() {
+            Ok(mut nexus) => {
+                let outcome = nexus.redeem(provider.clone(), RedeemOccasion::Expiring);
+                match &outcome {
+                    Output::Redeemed(reset) => eprintln!(
+                        "energy-nexus: {provider:?} reset {} redeemed, within RedeemExpiring of \
+                         its expiry at {}",
+                        reset.reset_id.0, reset.expires.0 .0
+                    ),
+                    other => eprintln!(
+                        "energy-nexus: {provider:?} reset due to expire is not redeemed: {other:?}"
+                    ),
+                }
+                outcome
+            }
             Err(_) => Output::Refused(Refused::ProviderDown(provider)),
         })
         .await
@@ -490,10 +536,12 @@ impl Serving for Place {
         }
         {
             let nexus = Arc::clone(&nexus);
+            let events = events.clone();
             std::thread::spawn(move || {
                 for stream in meta.incoming().flatten() {
                     let nexus = Arc::clone(&nexus);
-                    std::thread::spawn(move || serve_meta(stream, nexus));
+                    let events = events.clone();
+                    std::thread::spawn(move || serve_meta(stream, nexus, events));
                 }
             });
         }
@@ -529,7 +577,7 @@ impl signal_energy_nexus::Answering for Public<'_> {
             .nexus
             .lock()
             .map_err(|_| Output::Refused(Refused::ProviderDown(provider.clone())))?;
-        match nexus.redeem(provider.clone()) {
+        match nexus.redeem(provider.clone(), RedeemOccasion::Asked) {
             Output::Redeemed(reset) => Ok(reset),
             other => Err(other),
         }
@@ -559,7 +607,13 @@ fn serve_public(
         }
     }
 }
-fn serve_meta(mut stream: UnixStream, nexus: Arc<Mutex<Nexus>>) {
+/// One meta call: a setting, saved before it is used; the schedule is told,
+/// so the reset due to be redeemed, and when, is asked again.
+fn serve_meta(
+    mut stream: UnixStream,
+    nexus: Arc<Mutex<Nexus>>,
+    events: tokio::sync::mpsc::UnboundedSender<Event>,
+) {
     let Ok(bytes) = stream.read_frame() else {
         return;
     };
@@ -584,6 +638,9 @@ fn serve_meta(mut stream: UnixStream, nexus: Arc<Mutex<Nexus>>) {
             ConfigureRefused::RuleRefused("memory unavailable".into()),
         ),
     };
+    if matches!(response, meta_signal_energy_nexus::Output::Configured(_)) {
+        let _ = events.send(Event::Configured);
+    }
     if let Ok(signal) = response.signalize() {
         let _ = stream.write_frame(signal.bytes());
     }

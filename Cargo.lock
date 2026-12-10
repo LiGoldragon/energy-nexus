@@ -140,7 +140,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "energy-nexus-core"
-version = "0.5.4"
+version = "0.5.5"
 dependencies = [
  "datom-codec 0.35.0",
  "energy-nexus-wire",
@@ -154,7 +154,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-daemon"
-version = "0.6.4"
+version = "0.6.5"
 dependencies = [
  "energy-nexus-core",
  "energy-nexus-emission",

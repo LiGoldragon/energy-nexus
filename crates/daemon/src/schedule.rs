@@ -14,14 +14,22 @@
 //!   reading is older than the last turn end on the provider (or there is
 //!   none), when it is read first.
 //!
+//! A reset is redeemed on one event of its own: its expiry comes within
+//! RedeemExpiring. After each reading, at start and after each setting the
+//! Nexus says which reset is due and when (`Reads::due`); the provider's
+//! redeem alarm is set for that wall-clock instant, and when it fires the
+//! reset is redeemed under the rule (`Reads::redeem`), then the provider is
+//! read. A reset redeemed is not redeemed again on its alarm, should the
+//! provider still name it available.
+//!
 //! A read that fails answers with the reading held, and the schedule takes
 //! only a reading newer than the one it knows: the held one moves nothing, so
 //! a failed read sets no alarm and starts no read of its own.
 //!
 //! When nothing happens, nothing is read.
-use energy_nexus_core::Resetting;
+use energy_nexus_core::{DueRedemption, Resetting};
 use energy_nexus_emission::TurnEnd;
-use signal_energy_nexus::{Provider, Reading, Refused, Output};
+use signal_energy_nexus::{Provider, Reading, Refused, Output, ResetId};
 use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -41,6 +49,35 @@ pub enum Event {
     /// The provider's alarm fired: its window reset, if the alarm is still
     /// the one set (a newer reading may have moved it).
     WindowReset(Provider),
+    /// The Nexus says which of the provider's resets is due to be redeemed,
+    /// and when; none when it holds no available reset.
+    Due(Provider, Option<DueRedemption>),
+    /// The provider's redeem alarm fired: its soonest available reset is
+    /// within RedeemExpiring of its expiry, if the alarm is still the one set.
+    RedeemDue(Provider),
+    /// The redeem the alarm started has ended.
+    Redeemed(Provider, Output),
+    /// A setting changed: which reset is due, and when, is asked again.
+    Configured,
+}
+
+/// What one of a provider's alarms is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Alarm {
+    /// Its window resets: the provider is read.
+    WindowReset,
+    /// Its soonest available reset comes within RedeemExpiring of its expiry:
+    /// the reset is redeemed.
+    RedeemDue,
+}
+impl Alarm {
+    /// The event a fired alarm sends.
+    pub fn fired(self, provider: Provider) -> Event {
+        match self {
+            Alarm::WindowReset => Event::WindowReset(provider),
+            Alarm::RedeemDue => Event::RedeemDue(provider),
+        }
+    }
 }
 
 /// The reads the schedule asks for, and the answers from memory.
@@ -49,16 +86,27 @@ pub trait Reads: Clone + Send + Sync + 'static {
     fn read(&self, provider: Provider) -> impl Future<Output = Output> + Send;
     /// The latest reading in memory, answered as a `Read`.
     fn recall(&self, provider: Provider) -> impl Future<Output = Output> + Send;
+    /// Which of the provider's resets is due to be redeemed, and when.
+    fn due(&self, provider: Provider) -> impl Future<Output = Option<DueRedemption>> + Send;
+    /// The provider's soonest available reset redeemed under the rule, its
+    /// expiry the occasion: `Redeemed`, or `Refused`.
+    fn redeem(&self, provider: Provider) -> impl Future<Output = Output> + Send;
 }
 
 /// Wall time in Unix seconds, which readings and turn ends are stamped in,
 /// and one alarm per provider at a wall-clock instant.
 pub trait Clock: Send + 'static {
     fn unix_now(&self) -> i64;
-    /// Sets the provider's alarm at `at`, Unix seconds, replacing the one
-    /// set before, or clears it (`None`). A fired alarm is sent on `events`
-    /// as `WindowReset`.
-    fn alarm(&mut self, provider: &Provider, at: Option<i64>, events: &mpsc::UnboundedSender<Event>);
+    /// Sets the provider's `alarm` at `at`, Unix seconds, replacing the one
+    /// of that kind set before, or clears it (`None`). A fired alarm is sent
+    /// on `events` as the event it is for (`Alarm::fired`).
+    fn alarm(
+        &mut self,
+        provider: &Provider,
+        alarm: Alarm,
+        at: Option<i64>,
+        events: &mpsc::UnboundedSender<Event>,
+    );
 }
 /// The system's wall clock. Each provider's alarm is a timerfd on
 /// `CLOCK_REALTIME`, set with `TFD_TIMER_ABSTIME` at the reset's Unix instant:
@@ -68,22 +116,27 @@ pub trait Clock: Send + 'static {
 /// provider blocks on its timer's expiry and sends it to the schedule.
 #[derive(Default)]
 pub struct WallClock {
-    alarms: Vec<(Provider, Arc<nix::sys::timerfd::TimerFd>)>,
+    alarms: Vec<(Provider, Alarm, Arc<nix::sys::timerfd::TimerFd>)>,
 }
 impl WallClock {
     fn timer(
         &mut self,
         provider: &Provider,
+        alarm: Alarm,
         events: &mpsc::UnboundedSender<Event>,
     ) -> Option<Arc<nix::sys::timerfd::TimerFd>> {
         use nix::sys::timerfd::{ClockId, TimerFd, TimerFlags};
-        if let Some((_, timer)) = self.alarms.iter().find(|(known, _)| known == provider) {
+        if let Some((_, _, timer)) = self
+            .alarms
+            .iter()
+            .find(|(known, kind, _)| known == provider && *kind == alarm)
+        {
             return Some(Arc::clone(timer));
         }
         let timer = match TimerFd::new(ClockId::CLOCK_REALTIME, TimerFlags::TFD_CLOEXEC) {
             Ok(timer) => Arc::new(timer),
             Err(error) => {
-                eprintln!("energy-nexus: no window-reset alarm for {provider:?}: {error}");
+                eprintln!("energy-nexus: no {alarm:?} alarm for {provider:?}: {error}");
                 return None;
             }
         };
@@ -93,12 +146,12 @@ impl WallClock {
         // Each pass blocks in read(2) until the alarm's instant.
         std::thread::spawn(move || {
             while fired.wait().is_ok() {
-                if events.send(Event::WindowReset(named.clone())).is_err() {
+                if events.send(alarm.fired(named.clone())).is_err() {
                     return;
                 }
             }
         });
-        self.alarms.push((provider.clone(), Arc::clone(&timer)));
+        self.alarms.push((provider.clone(), alarm, Arc::clone(&timer)));
         Some(timer)
     }
 }
@@ -109,10 +162,16 @@ impl Clock for WallClock {
             .map(|elapsed| elapsed.as_secs() as i64)
             .unwrap_or(0)
     }
-    fn alarm(&mut self, provider: &Provider, at: Option<i64>, events: &mpsc::UnboundedSender<Event>) {
+    fn alarm(
+        &mut self,
+        provider: &Provider,
+        alarm: Alarm,
+        at: Option<i64>,
+        events: &mpsc::UnboundedSender<Event>,
+    ) {
         use nix::sys::time::TimeSpec;
         use nix::sys::timerfd::{Expiration, TimerSetTimeFlags};
-        let Some(timer) = self.timer(provider, events) else {
+        let Some(timer) = self.timer(provider, alarm, events) else {
             return;
         };
         let set = match at {
@@ -125,7 +184,7 @@ impl Clock for WallClock {
             None => timer.unset(),
         };
         if let Err(error) = set {
-            eprintln!("energy-nexus: the window-reset alarm for {provider:?} is not set: {error}");
+            eprintln!("energy-nexus: the {alarm:?} alarm for {provider:?} is not set: {error}");
         }
     }
 }
@@ -145,6 +204,11 @@ struct Track {
     /// The moment the next window resets, from the latest reading: the
     /// instant the provider's alarm is set at.
     resets_at: Option<i64>,
+    /// The reset due to be redeemed and when: the instant the provider's
+    /// redeem alarm is set at.
+    redeem_due: Option<DueRedemption>,
+    /// The reset last redeemed on the alarm, not redeemed on it again.
+    redeemed: Option<ResetId>,
 }
 impl Track {
     /// The latest reading is not known to be newer than the last turn end.
@@ -199,6 +263,9 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
     /// Runs for as long as the daemon does, taking each event as it comes;
     /// window resets come as events from the clock's alarms.
     pub async fn run(mut self) {
+        for provider in [Provider::Claude, Provider::Codex] {
+            self.ask_due(provider);
+        }
         while let Some(event) = self.inbox.recv().await {
             self.on(event);
         }
@@ -218,7 +285,22 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
     }
     fn resets(&mut self, provider: &Provider, at: Option<i64>) {
         self.track(provider).resets_at = at;
-        self.clock.alarm(provider, at, &self.events);
+        self.clock.alarm(provider, Alarm::WindowReset, at, &self.events);
+    }
+    /// The redeem alarm, set for the reset due, or cleared.
+    fn due(&mut self, provider: &Provider, due: Option<DueRedemption>) {
+        let at = due.as_ref().map(|due| due.at);
+        self.track(provider).redeem_due = due;
+        self.clock.alarm(provider, Alarm::RedeemDue, at, &self.events);
+    }
+    /// Asks the Nexus which reset is due and when, off the schedule's turn.
+    fn ask_due(&self, provider: Provider) {
+        let reads = self.reads.clone();
+        let events = self.events.clone();
+        tokio::spawn(async move {
+            let due = reads.due(provider.clone()).await;
+            let _ = events.send(Event::Due(provider, due));
+        });
     }
     fn on(&mut self, event: Event) {
         match event {
@@ -256,6 +338,7 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
                 self.track(&provider).in_flight = false;
                 if let Output::Read(read) = &response {
                     self.reading(&read.reading);
+                    self.ask_due(provider.clone());
                 }
                 let track = self.track(&provider);
                 if track.again {
@@ -271,6 +354,37 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
                 let now = self.clock.unix_now();
                 if self.track(&provider).resets_at.is_some_and(|at| at <= now) {
                     self.reset(provider);
+                }
+            }
+            Event::Due(provider, due) => self.due(&provider, due),
+            Event::RedeemDue(provider) => {
+                let now = self.clock.unix_now();
+                let track = self.track(&provider);
+                let Some(due) = track.redeem_due.clone().filter(|due| due.at <= now) else {
+                    return;
+                };
+                let again = track.redeemed.as_ref() == Some(&due.reset_id);
+                self.due(&provider, None);
+                if !again {
+                    let reads = self.reads.clone();
+                    let events = self.events.clone();
+                    tokio::spawn(async move {
+                        let outcome = reads.redeem(provider.clone()).await;
+                        let _ = events.send(Event::Redeemed(provider, outcome));
+                    });
+                }
+            }
+            // A reset redeemed gives the week again: the provider is read,
+            // and the reading pushed.
+            Event::Redeemed(provider, outcome) => {
+                if let Output::Redeemed(reset) = outcome {
+                    self.track(&provider).redeemed = Some(reset.reset_id);
+                    self.want(provider);
+                }
+            }
+            Event::Configured => {
+                for provider in [Provider::Claude, Provider::Codex] {
+                    self.ask_due(provider);
                 }
             }
         }
@@ -329,7 +443,7 @@ mod tests {
     struct PausedClock {
         unix: i64,
         origin: tokio::time::Instant,
-        alarms: Vec<(Provider, tokio::task::JoinHandle<()>)>,
+        alarms: Vec<(Provider, Alarm, tokio::task::JoinHandle<()>)>,
     }
     impl PausedClock {
         fn at(unix: i64) -> Self {
@@ -344,9 +458,15 @@ mod tests {
         fn unix_now(&self) -> i64 {
             self.unix + (tokio::time::Instant::now() - self.origin).as_secs() as i64
         }
-        fn alarm(&mut self, provider: &Provider, at: Option<i64>, events: &mpsc::UnboundedSender<Event>) {
-            self.alarms.retain(|(known, task)| {
-                let replaced = known == provider;
+        fn alarm(
+            &mut self,
+            provider: &Provider,
+            alarm: Alarm,
+            at: Option<i64>,
+            events: &mpsc::UnboundedSender<Event>,
+        ) {
+            self.alarms.retain(|(known, kind, task)| {
+                let replaced = known == provider && *kind == alarm;
                 if replaced {
                     task.abort();
                 }
@@ -359,9 +479,9 @@ mod tests {
                 let named = provider.clone();
                 let task = tokio::spawn(async move {
                     tokio::time::sleep_until(deadline).await;
-                    let _ = events.send(Event::WindowReset(named));
+                    let _ = events.send(alarm.fired(named));
                 });
-                self.alarms.push((provider.clone(), task));
+                self.alarms.push((provider.clone(), alarm, task));
             }
         }
     }
@@ -373,7 +493,7 @@ mod tests {
     #[derive(Clone)]
     struct SteppedClock {
         wall: Arc<Mutex<i64>>,
-        alarms: Arc<Mutex<Vec<(Provider, i64, mpsc::UnboundedSender<Event>)>>>,
+        alarms: Arc<Mutex<Vec<(Provider, Alarm, i64, mpsc::UnboundedSender<Event>)>>>,
     }
     impl SteppedClock {
         fn at(unix: i64) -> Self {
@@ -385,10 +505,10 @@ mod tests {
         /// The wall clock is set to `unix`; every alarm passed fires.
         fn step(&self, unix: i64) {
             *self.wall.lock().unwrap() = unix;
-            self.alarms.lock().unwrap().retain(|(provider, at, events)| {
+            self.alarms.lock().unwrap().retain(|(provider, alarm, at, events)| {
                 let due = *at <= unix;
                 if due {
-                    let _ = events.send(Event::WindowReset(provider.clone()));
+                    let _ = events.send(alarm.fired(provider.clone()));
                 }
                 !due
             });
@@ -398,11 +518,17 @@ mod tests {
         fn unix_now(&self) -> i64 {
             *self.wall.lock().unwrap()
         }
-        fn alarm(&mut self, provider: &Provider, at: Option<i64>, events: &mpsc::UnboundedSender<Event>) {
+        fn alarm(
+            &mut self,
+            provider: &Provider,
+            alarm: Alarm,
+            at: Option<i64>,
+            events: &mpsc::UnboundedSender<Event>,
+        ) {
             let mut alarms = self.alarms.lock().unwrap();
-            alarms.retain(|(known, _, _)| known != provider);
+            alarms.retain(|(known, kind, _, _)| !(known == provider && *kind == alarm));
             if let Some(at) = at {
-                alarms.push((provider.clone(), at, events.clone()));
+                alarms.push((provider.clone(), alarm, at, events.clone()));
             }
         }
     }
@@ -438,6 +564,10 @@ mod tests {
         down: Arc<Mutex<bool>>,
         /// Reads fail and answer with the reading already held.
         holding: Arc<Mutex<bool>>,
+        /// The Codex reset the Nexus says is due, and when.
+        due: Arc<Mutex<Option<DueRedemption>>>,
+        /// Each redeem asked, and when.
+        redeems: Arc<Mutex<Vec<(Provider, i64)>>>,
     }
     impl Provided {
         fn new(next_reset: i64) -> Self {
@@ -449,7 +579,12 @@ mod tests {
                 next_reset,
                 down: Arc::default(),
                 holding: Arc::default(),
+                due: Arc::default(),
+                redeems: Arc::default(),
             }
+        }
+        fn redeems(&self) -> Vec<(Provider, i64)> {
+            self.redeems.lock().unwrap().clone()
         }
         fn held(mut self) -> Self {
             self.gate = Some(Arc::new(Semaphore::new(0)));
@@ -505,6 +640,23 @@ mod tests {
                 }),
                 None => Output::Refused(Refused::ProviderDown(provider)),
             }
+        }
+        async fn due(&self, provider: Provider) -> Option<DueRedemption> {
+            match provider {
+                Provider::Codex => self.due.lock().unwrap().clone(),
+                Provider::Claude => None,
+            }
+        }
+        /// Redeems the due reset; the Nexus still names it due after, as a
+        /// provider that has not yet caught up would.
+        async fn redeem(&self, provider: Provider) -> Output {
+            self.redeems.lock().unwrap().push((provider, self.now()));
+            let due = self.due.lock().unwrap().clone().expect("a reset is due");
+            Output::Redeemed(signal_energy_nexus::Reset {
+                reset_id: due.reset_id,
+                reset_status: signal_energy_nexus::ResetStatus::Redeemed,
+                expires: signal_energy_nexus::Expires(Instant(due.at + 3_600)),
+            })
         }
     }
 
@@ -575,6 +727,31 @@ mod tests {
         let _events = started(&provided, vec![reading(Provider::Codex, START - 60, 0)]);
         tokio::time::sleep(Duration::from_secs(7 * 86_400)).await;
         assert!(provided.reads().is_empty(), "read: {:?}", provided.reads());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_reset_due_to_expire_is_redeemed_at_its_moment_then_read_and_not_redeemed_again() {
+        // The Codex reset rc_1 comes within RedeemExpiring of its expiry an
+        // hour from now.
+        let provided = Provided::new(0);
+        *provided.due.lock().unwrap() = Some(DueRedemption {
+            reset_id: signal_energy_nexus::ResetId("rc_1".into()),
+            at: START + 3_600,
+        });
+        let _events = started(&provided, Vec::new());
+        tokio::time::sleep(Duration::from_secs(3_599)).await;
+        settle().await;
+        assert!(provided.redeems().is_empty(), "not before it is due");
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        settle().await;
+        assert_eq!(provided.redeems(), vec![(Provider::Codex, START + 3_600)]);
+        // Redeemed, the provider is read: the week is given again.
+        assert_eq!(provided.reads(), vec![(Provider::Codex, START + 3_600)]);
+        // The reading after names rc_1 due still; it is not redeemed again.
+        tokio::time::sleep(Duration::from_secs(3_600)).await;
+        settle().await;
+        assert_eq!(provided.redeems().len(), 1);
+        assert_eq!(provided.reads().len(), 1);
     }
 
     #[tokio::test(start_paused = true)]
@@ -774,7 +951,8 @@ mod tests {
         let alarms = clock.alarms.lock().unwrap();
         assert_eq!(alarms.len(), 1);
         assert_eq!(alarms[0].0, Provider::Codex);
-        assert!(alarms[0].1 > START + 2 * 3_600);
+        assert_eq!(alarms[0].1, Alarm::WindowReset);
+        assert!(alarms[0].2 > START + 2 * 3_600);
     }
 
     #[tokio::test(start_paused = true)]
@@ -800,11 +978,11 @@ mod tests {
         let mut clock = WallClock::default();
         let (events, mut inbox) = mpsc::unbounded_channel();
         let instant = clock.unix_now() + 2;
-        clock.alarm(&Provider::Claude, Some(instant), &events);
+        clock.alarm(&Provider::Claude, Alarm::WindowReset, Some(instant), &events);
         // The kernel holds it on CLOCK_REALTIME (clockid 0) with
         // TFD_TIMER_ABSTIME (settime flags 01): an instant, not a length.
         use std::os::fd::{AsFd, AsRawFd};
-        let fd = clock.alarms[0].1.as_fd().as_raw_fd();
+        let fd = clock.alarms[0].2.as_fd().as_raw_fd();
         let info = std::fs::read_to_string(format!("/proc/self/fdinfo/{fd}")).unwrap();
         println!("alarm fdinfo:\n{info}");
         assert!(info.contains("clockid: 0\n"), "{info}");
@@ -815,10 +993,10 @@ mod tests {
         assert!(matches!(fired, Some(Event::WindowReset(Provider::Claude))));
         assert!(clock.unix_now() >= instant, "not before its instant");
         // An instant already passed fires at once.
-        clock.alarm(&Provider::Codex, Some(instant - 600), &events);
+        clock.alarm(&Provider::Codex, Alarm::RedeemDue, Some(instant - 600), &events);
         let fired = tokio::time::timeout(Duration::from_secs(30), inbox.recv())
             .await
             .expect("a passed instant fires at once");
-        assert!(matches!(fired, Some(Event::WindowReset(Provider::Codex))));
+        assert!(matches!(fired, Some(Event::RedeemDue(Provider::Codex))));
     }
 }
