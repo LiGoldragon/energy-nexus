@@ -1,10 +1,13 @@
-Memory
-[ signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone ] ] ; imports the Energy vocabulary
-[ Memory.{ Vector<Latest> History Configuration }         ; the stored root of energy.rkyv, format version 4
+Matrix
+[ :signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone ] ] ; imports the Energy vocabulary
+[ Memory.{ ⟦ Latest ⟧ History Configuration }              ; the stored root of energy.rkyv, format version 5
   Latest.{ Provider Reading Level }                        ; the latest observation and level for one provider
-  History.Vector<Reading>                                  ; every reading, in the order taken
-  Configuration.{ Vector<Threshold> Vector<Reminder> RedeemExpiring.Minutes RedeemUsedAtLeast.Percent Targets.Vector<ProviderTarget> ; the Nexus policy state, a target for each provider's Week window
-                  Schedule.Vector<Span>                    ; the usefulness of the hours of the week, span by span
-                  Vector<Override>                         ; stretches of time whose usefulness is set over the schedule
+  History.⟦ Reading ⟧                                      ; every reading, in the order taken
+  Configuration.{ ⟦ Threshold ⟧ ⟦ Reminder ⟧ RedeemExpiring.Minutes RedeemUsedAtLeast.Percent Targets.⟦ ProviderTarget ⟧ ; the Nexus policy state, a target for each provider's Week window
+                  Schedule.⟦ Span ⟧                        ; the usefulness of the hours of the week, span by span
+                  ⟦ Override ⟧                             ; stretches of time whose usefulness is set over the schedule
                   Baseline                                 ; the usefulness of an hour no span names
                   Option<TimeZone> } ]                     ; the owner's zone; none is the system's
+[]
+[]
+[]

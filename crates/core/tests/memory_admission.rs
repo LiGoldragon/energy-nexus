@@ -1,13 +1,14 @@
 //! Memory is read through its envelope. Only a missing entry makes a memory
 //! new; the archive written before the envelope and an envelope of format
-//! version 1, 2 or 3 are upgraded on open; a damaged or foreign file is refused and
-//! left as it is.
+//! version 1, 2, 3 or 4 are upgraded on open; a damaged or foreign file is
+//! refused and left as it is. A reminder of any earlier format is not
+//! carried: its recipient is no Flow faculty.
 
 use std::path::{Path, PathBuf};
 
 use energy_nexus_core::{
-    earlier, unversioned, version1, version2, version3, Carry, Configuring, Memory, NotCarried,
-    RedeemExpiring, RedeemUsedAtLeast, Remembering,
+    addressed, earlier, unversioned, version1, version2, version3, version4, Carry, Configuring,
+    Memory, NotCarried, RedeemExpiring, RedeemUsedAtLeast, Remembering, UnmappedReminder,
 };
 use energy_nexus_wire::{Admission, Earlier, MemoryRefusal, Persisted};
 use meta_signal_energy_nexus::ProviderTarget;
@@ -103,7 +104,7 @@ fn upgraded(root: &Root, bytes: &[u8]) -> (Memory, Vec<NotCarried>) {
 fn written_in_the_envelope(root: &Root, memory: &Memory) {
     let bytes = std::fs::read(root.memory()).unwrap();
     assert_eq!(&bytes[..8], b"ENXMEMRY");
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 4);
+    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 5);
     match Memory::load(&root.memory()).unwrap() {
         Admission::Admitted(reopened) => {
             assert_eq!(reopened.configuration(), memory.configuration());
@@ -135,7 +136,7 @@ fn the_archive_written_before_the_envelope_is_upgraded_for_every_layer() {
         let (memory, uncarried) = upgraded(&root, &bytes);
         assert!(memory.configuration().reminder_vector.is_empty());
         assert_eq!(uncarried.len(), 1);
-        let NotCarried::Reminder(reminder) = &uncarried[0] else {
+        let NotCarried::Reminder(UnmappedReminder::Layered(reminder)) = &uncarried[0] else {
             panic!("a reminder is not carried, got {:?}", uncarried[0]);
         };
         assert_eq!(reminder.recipient.0.layer, layer);
@@ -159,7 +160,10 @@ fn every_reading_and_setting_of_the_proof_of_concept_memory_is_carried() {
         left: signal_energy_nexus::Left(Percent(25))
     }));
     assert_eq!(configuration.redeem_expiring, RedeemExpiring(Minutes(720)));
-    assert_eq!(configuration.redeem_used_at_least, RedeemUsedAtLeast(Percent(3)));
+    assert_eq!(
+        configuration.redeem_used_at_least,
+        RedeemUsedAtLeast(Percent(3))
+    );
     // Its Codex target was an instant, 1762450320, after the reset its latest
     // reading holds (1762235580): no window holds it, so it is carried Even.
     assert!(configuration.targets.0.contains(&ProviderTarget {
@@ -172,7 +176,10 @@ fn every_reading_and_setting_of_the_proof_of_concept_memory_is_carried() {
     assert_eq!(claude.reading.window_vector.len(), 3);
     let codex = memory.latest(&Provider::Codex).expect("Codex's latest");
     assert_eq!(codex.level, Level::Out);
-    assert_eq!(codex.reading.at, signal_energy_nexus::At(Instant(1762210360)));
+    assert_eq!(
+        codex.reading.at,
+        signal_energy_nexus::At(Instant(1762210360))
+    );
     assert_eq!(
         uncarried.iter().map(ToString::to_string).collect::<Vec<_>>(),
         [
@@ -297,13 +304,19 @@ fn an_entry_that_cannot_be_read_is_refused_and_a_link_is_read_through() {
     let target = root.0.join("elsewhere.rkyv");
     let mut memory = Memory::default();
     memory
-        .configure(meta_signal_energy_nexus::Set::RedeemExpiring(Minutes(9)), Instant(0))
+        .configure(
+            meta_signal_energy_nexus::Set::RedeemExpiring(Minutes(9)),
+            Instant(0),
+        )
         .unwrap();
     memory.save(&target).unwrap();
     std::os::unix::fs::symlink(&target, root.memory()).expect("link to a memory");
     match Memory::load(&root.memory()).unwrap() {
         Admission::Admitted(read) => {
-            assert_eq!(read.configuration().redeem_expiring, RedeemExpiring(Minutes(9)))
+            assert_eq!(
+                read.configuration().redeem_expiring,
+                RedeemExpiring(Minutes(9))
+            )
         }
         other => panic!("a link to a memory is read through, got {other:?}"),
     }
@@ -363,7 +376,6 @@ fn the_current_envelope_round_trips_and_a_failed_save_changes_nothing() {
 /// A memory energy-nexus 0.2.0 wrote, format version 1, holding a polling
 /// interval of 7 minutes beside every other setting.
 fn version_one_file() -> Vec<u8> {
-    use signal_energy_nexus::{Address, Recipient, Reminder};
     let old = version1::Memory {
         latest: Vec::new(),
         history: Vec::new(),
@@ -373,13 +385,13 @@ fn version_one_file() -> Vec<u8> {
                 level: Level::Fair,
                 left: signal_energy_nexus::Left(Percent(30)),
             }],
-            reminders: vec![Reminder {
+            reminders: vec![addressed::Reminder {
                 provider: Provider::Codex,
                 level: Level::Low,
-                recipient: Recipient(Address {
-                    aspect: signal_flow::Aspect::Mind,
-                    topic: signal_flow::Topic("energyNexus".into()),
-                    model: signal_flow::Model::Sol,
+                recipient: addressed::Recipient(addressed::Address {
+                    aspect: addressed::Aspect::Mind,
+                    topic: addressed::Topic("energyNexus".into()),
+                    model: addressed::Model::Sol,
                 }),
             }],
             redeem_expiring: Minutes(600),
@@ -403,29 +415,42 @@ fn a_stored_polling_interval_is_dropped_by_the_upgrade() {
     std::fs::write(root.memory(), version_one_file()).unwrap();
     let memory = match Memory::load(&root.memory()).expect("format version 1 opens") {
         Admission::Upgraded(Earlier::Version(1), upgrade) => {
-            assert!(upgrade.uncarried.is_empty(), "a model-addressed reminder is carried");
+            assert_eq!(
+                upgrade
+                    .uncarried
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect::<Vec<_>>(),
+                ["Codex Low { Mind energyNexus Sol }"],
+                "a model-addressed reminder names no faculty and is not carried"
+            );
+            assert!(matches!(
+                &upgrade.uncarried[0],
+                NotCarried::Reminder(UnmappedReminder::Addressed(_))
+            ));
             upgrade.memory
         }
         other => panic!("format version 1 is upgraded, got {other:?}"),
     };
     let configuration = memory.configuration();
     assert_eq!(configuration.redeem_expiring, RedeemExpiring(Minutes(600)));
-    assert_eq!(configuration.redeem_used_at_least, RedeemUsedAtLeast(Percent(2)));
+    assert_eq!(
+        configuration.redeem_used_at_least,
+        RedeemUsedAtLeast(Percent(2))
+    );
     assert!(configuration.threshold_vector.contains(&Threshold {
         level: Level::Fair,
         left: signal_energy_nexus::Left(Percent(30))
     }));
-    assert_eq!(configuration.reminder_vector.len(), 1);
-    // Written as version 3, which has no interval, and read back as it is.
+    assert!(configuration.reminder_vector.is_empty());
+    // Written as the current version, which has no interval, and read back as it is.
     written_in_the_envelope(&root, &memory);
 }
 
 /// A memory energy-nexus 0.3.x wrote, format version 2: no schedule, no
 /// zone, and a SpendBy of an instant alone.
 fn version_two_file() -> Vec<u8> {
-    use signal_energy_nexus::{
-        Address, Allowed, At, Duration, Left, Reading, Recipient, Reminder, Resets, Used, Window,
-    };
+    use signal_energy_nexus::{Allowed, At, Duration, Left, Reading, Resets, Used, Window};
     let reading = Reading {
         provider: Provider::Codex,
         allowed: Allowed(true),
@@ -450,13 +475,13 @@ fn version_two_file() -> Vec<u8> {
                 level: Level::Fair,
                 left: Left(Percent(30)),
             }],
-            reminders: vec![Reminder {
+            reminders: vec![addressed::Reminder {
                 provider: Provider::Codex,
                 level: Level::Low,
-                recipient: Recipient(Address {
-                    aspect: signal_flow::Aspect::Psyche,
-                    topic: signal_flow::Topic("core".into()),
-                    model: signal_flow::Model::Opus,
+                recipient: addressed::Recipient(addressed::Address {
+                    aspect: addressed::Aspect::Psyche,
+                    topic: addressed::Topic("core".into()),
+                    model: addressed::Model::Opus,
                 }),
             }],
             redeem_expiring: Minutes(600),
@@ -482,25 +507,36 @@ fn version_two_file() -> Vec<u8> {
 }
 
 #[test]
-fn format_version_two_is_carried_whole_into_an_empty_schedule() {
+fn format_version_two_is_carried_into_an_empty_schedule_but_for_its_reminder() {
     let root = Root::new("version-two");
     std::fs::write(root.memory(), version_two_file()).unwrap();
     let memory = match Memory::load(&root.memory()).expect("format version 2 opens") {
         Admission::Upgraded(Earlier::Version(2), upgrade) => {
             assert_eq!(
                 upgrade.uncarried.len(),
-                2,
-                "the one instant, carried as hours, and the one window target, dropped"
+                3,
+                "the one reminder, not carried, the one instant, carried as hours, and the one window target, dropped"
             );
-            assert!(matches!(upgrade.uncarried[1], NotCarried::WindowTarget(_)));
+            assert_eq!(
+                upgrade.uncarried[0].to_string(),
+                "Codex Low { Psyche core Opus }"
+            );
+            assert!(matches!(
+                upgrade.uncarried[0],
+                NotCarried::Reminder(UnmappedReminder::Addressed(_))
+            ));
+            assert!(matches!(upgrade.uncarried[2], NotCarried::WindowTarget(_)));
             upgrade.memory
         }
         other => panic!("format version 2 is upgraded, got {other:?}"),
     };
     let configuration = memory.configuration();
     assert_eq!(configuration.redeem_expiring, RedeemExpiring(Minutes(600)));
-    assert_eq!(configuration.redeem_used_at_least, RedeemUsedAtLeast(Percent(2)));
-    assert_eq!(configuration.reminder_vector.len(), 1);
+    assert_eq!(
+        configuration.redeem_used_at_least,
+        RedeemUsedAtLeast(Percent(2))
+    );
+    assert!(configuration.reminder_vector.is_empty());
     assert_eq!(
         configuration.targets.0,
         vec![ProviderTarget {
@@ -527,7 +563,9 @@ fn format_version_two_is_carried_whole_into_an_empty_schedule() {
 
 #[test]
 fn a_schedule_and_a_zone_survive_a_restart() {
-    use signal_energy_nexus::{Baseline, Hour, Override, Since, Span, To, Until, Usefulness, Weekday};
+    use signal_energy_nexus::{
+        Baseline, Hour, Override, Since, Span, To, Until, Usefulness, Weekday,
+    };
     let root = Root::new("schedule");
     let mut memory = Memory::default();
     for set in [
@@ -668,7 +706,8 @@ fn spend_by(hours: i64, percent: i64) -> Target {
 }
 
 #[test]
-fn format_version_three_carries_each_provider_instant_as_hours_before_the_week_resets_and_drops_window_targets() {
+fn format_version_three_carries_each_provider_instant_as_hours_before_the_week_resets_and_drops_window_targets(
+) {
     let root = Root::new("version-three");
     std::fs::write(root.memory(), version_three_file()).unwrap();
     let (memory, uncarried) = match Memory::load(&root.memory()).expect("format version 3 opens") {
@@ -744,5 +783,191 @@ fn format_version_three_carries_each_provider_instant_as_hours_before_the_week_r
     assert_eq!(configuration.redeem_expiring, RedeemExpiring(Minutes(600)));
     assert_eq!(memory.history().len(), 1);
     assert_eq!(memory.latest(&Provider::Codex).unwrap().level, Level::Fair);
+    written_in_the_envelope(&root, &memory);
+}
+
+/// The file energy-nexus 0.6.6 (4c3a293) wrote, format version 4, made by
+/// `fixtures/writer.rs` on that revision's own pins: four readings, every
+/// setting, and one reminder whose recipient is an `Address`, `{ Mind
+/// energyNexus Sol }` (provenance in old_archive_provenance.md).
+const VERSION_FOUR: &[u8] = include_bytes!("fixtures/energy-v4-4c3a293.rkyv");
+
+/// 2026-12-10 10:00:00 UTC, where `writer.rs` begins its readings.
+const BASE: i64 = 1_796_896_800;
+
+fn window(name: Name, used: i64, resets: i64, minutes: i64) -> signal_energy_nexus::Window {
+    signal_energy_nexus::Window {
+        name,
+        used: signal_energy_nexus::Used(Percent(used)),
+        resets: signal_energy_nexus::Resets(Instant(resets)),
+        duration: signal_energy_nexus::Duration(Minutes(minutes)),
+    }
+}
+
+/// The four readings `writer.rs` wrote, in the order taken.
+fn written_readings() -> Vec<signal_energy_nexus::Reading> {
+    use signal_energy_nexus::{Allowed, At, Expires, Reading, Reset, ResetId, ResetStatus};
+    let credit = || Reset {
+        reset_id: ResetId("reset-7f3a91".into()),
+        reset_status: ResetStatus::Available,
+        expires: Expires(Instant(BASE + 86_400 + 1_800)),
+    };
+    vec![
+        Reading {
+            provider: Provider::Claude,
+            allowed: Allowed(true),
+            window_vector: vec![
+                window(Name::Session, 12, BASE + 3 * 3600, 300),
+                window(Name::Week, 41, BASE + 2 * 86_400 + 5_400, 10_080),
+                window(Name::FableWeek, 8, BASE + 2 * 86_400 + 5_400, 10_080),
+            ],
+            reset_vector: Vec::new(),
+            at: At(Instant(BASE)),
+        },
+        Reading {
+            provider: Provider::Codex,
+            allowed: Allowed(true),
+            window_vector: vec![
+                window(Name::Session, 34, BASE + 4 * 3600 + 900, 300),
+                window(Name::Week, 63, BASE + 4 * 86_400, 10_080),
+            ],
+            reset_vector: vec![credit()],
+            at: At(Instant(BASE + 60)),
+        },
+        Reading {
+            provider: Provider::Claude,
+            allowed: Allowed(true),
+            window_vector: vec![
+                window(Name::Session, 47, BASE + 3 * 3600, 300),
+                window(Name::Week, 44, BASE + 2 * 86_400 + 5_400, 10_080),
+                window(Name::FableWeek, 8, BASE + 2 * 86_400 + 5_400, 10_080),
+            ],
+            reset_vector: Vec::new(),
+            at: At(Instant(BASE + 2_400)),
+        },
+        Reading {
+            provider: Provider::Codex,
+            allowed: Allowed(false),
+            window_vector: vec![
+                window(Name::Session, 100, BASE + 4 * 3600 + 900, 300),
+                window(Name::Week, 71, BASE + 4 * 86_400, 10_080),
+            ],
+            reset_vector: vec![credit()],
+            at: At(Instant(BASE + 2_460)),
+        },
+    ]
+}
+
+/// Every setting `writer.rs` made but the reminder.
+fn written_settings() -> Vec<meta_signal_energy_nexus::Set> {
+    use meta_signal_energy_nexus::Set;
+    use signal_energy_nexus::{
+        Baseline, Hour, Left, Override, Since, Span, Until, Usefulness, Weekday,
+    };
+    vec![
+        Set::Threshold(Threshold {
+            level: Level::Fair,
+            left: Left(Percent(35)),
+        }),
+        Set::RedeemExpiring(Minutes(720)),
+        Set::RedeemUsedAtLeast(Percent(3)),
+        Set::Target(ProviderTarget {
+            provider: Provider::Codex,
+            target: spend_by(48, 92),
+        }),
+        Set::Span(Span {
+            weekday_vector: vec![Weekday::Saturday, Weekday::Sunday],
+            from: signal_energy_nexus::From(Hour(9)),
+            to: signal_energy_nexus::To(Hour(13)),
+            usefulness: Usefulness(Percent(50)),
+        }),
+        Set::Override(Override {
+            since: Since(Instant(BASE + 86_400)),
+            until: Until(Instant(BASE + 86_400 + 7_200)),
+            usefulness: Usefulness(Percent(0)),
+        }),
+        Set::Baseline(Baseline(Percent(80))),
+        Set::TimeZone(signal_energy_nexus::TimeZone("America/Mexico_City".into())),
+    ]
+}
+
+/// What the current build makes of the same readings and settings, with no
+/// reminder: the typed values a carried version 4 file must equal.
+fn written_memory() -> Memory {
+    let mut memory = Memory::default();
+    for reading in written_readings() {
+        memory.remember(reading);
+    }
+    for set in written_settings() {
+        memory.configure(set, Instant(BASE)).expect("a setting");
+    }
+    memory
+}
+
+#[test]
+fn a_version_four_file_is_carried_equal_but_for_its_reminder_which_is_named() {
+    let root = Root::new("version-four");
+    assert_eq!(&VERSION_FOUR[..8], b"ENXMEMRY");
+    assert_eq!(
+        u32::from_le_bytes(VERSION_FOUR[8..12].try_into().unwrap()),
+        4
+    );
+    // The frozen layout reads the file on its own: four readings, every
+    // setting, and the one reminder with its address.
+    let mut archive = rkyv::util::AlignedVec::<16>::new();
+    archive.extend_from_slice(&VERSION_FOUR[20..]);
+    let old = rkyv::from_bytes::<version4::Memory, rkyv::rancor::Error>(&archive)
+        .expect("the file reads in the version 4 layout");
+    let stored = addressed::Reminder {
+        provider: Provider::Codex,
+        level: Level::Low,
+        recipient: addressed::Recipient(addressed::Address {
+            aspect: addressed::Aspect::Mind,
+            topic: addressed::Topic("energyNexus".into()),
+            model: addressed::Model::Sol,
+        }),
+    };
+    assert_eq!(old.configuration.reminder_vector, vec![stored.clone()]);
+    assert_eq!(old.history.0, written_readings());
+
+    std::fs::write(root.memory(), VERSION_FOUR).unwrap();
+    let (memory, uncarried) = match Memory::load(&root.memory()).expect("format version 4 opens") {
+        Admission::Upgraded(Earlier::Version(4), upgrade) => (upgrade.memory, upgrade.uncarried),
+        other => panic!("format version 4 is upgraded, got {other:?}"),
+    };
+    // The readings and the configuration are equal as typed values.
+    assert_eq!(memory.history(), written_readings());
+    assert_eq!(memory.latest_vector.len(), 2);
+    let expected = written_memory();
+    assert_eq!(memory.latest_vector, expected.latest_vector);
+    assert_eq!(memory.configuration(), expected.configuration());
+    assert_eq!(memory, expected);
+    let configuration = memory.configuration();
+    assert_eq!(configuration.redeem_expiring, RedeemExpiring(Minutes(720)));
+    assert_eq!(
+        configuration.baseline,
+        signal_energy_nexus::Baseline(Percent(80))
+    );
+    assert_eq!(
+        configuration
+            .targets
+            .0
+            .iter()
+            .find(|held| held.provider == Provider::Codex)
+            .map(|held| &held.target),
+        Some(&spend_by(48, 92)),
+    );
+    // The reminder is not carried, and the typed report names it.
+    assert!(configuration.reminder_vector.is_empty());
+    assert_eq!(
+        uncarried,
+        vec![NotCarried::Reminder(UnmappedReminder::Addressed(stored))]
+    );
+    assert_eq!(
+        uncarried[0].to_string(),
+        "Codex Low { Mind energyNexus Sol }"
+    );
+    // Saved as the code saves after older upgrades: the current envelope,
+    // read back whole and with nothing left to upgrade.
     written_in_the_envelope(&root, &memory);
 }

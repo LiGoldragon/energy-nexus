@@ -11,17 +11,19 @@ use energy_nexus_translator::cli::{
 use energy_nexus_translator::{ClaudeCredentials, CodexProgram, FlowProgram, Programs};
 use protos::{Protosizable, Textualizable};
 
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(
+    rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, Default, PartialEq, Eq,
+)]
 pub struct HandPrograms {
     pub codex: Option<String>,
     pub flow: Option<String>,
     pub credentials: Option<String>,
 }
-#[derive(datom_codec::Datomizable, datom_codec::Composing, Clone, Debug, PartialEq, Eq)]
+#[derive(datom_codec::Datomizable, datom_codec::Compositional, Clone, Debug, PartialEq, Eq)]
 pub struct HandCliConfiguration {
     pub place_name: String,
 }
-#[derive(datom_codec::Datomizable, datom_codec::Composing, Clone, Debug, PartialEq, Eq)]
+#[derive(datom_codec::Datomizable, datom_codec::Compositional, Clone, Debug, PartialEq, Eq)]
 pub enum HandConfigurationRefusal {
     Unlocated(String),
     Missing(String),
@@ -89,12 +91,18 @@ fn programs_archive_as_the_hand_programs_both_ways() {
 
 #[test]
 fn the_cli_configuration_and_its_refusals_read_and_print_as_the_hand_ones() {
-    let hand = HandCliConfiguration { place_name: "main".into() };
-    let generated = CliConfiguration { place_name: PlaceName("main".into()) };
+    let hand = HandCliConfiguration {
+        place_name: "main".into(),
+    };
+    let generated = CliConfiguration {
+        place_name: PlaceName("main".into()),
+    };
     assert_eq!(text(&hand), text(&generated));
     assert_eq!(text(&generated), "{ main }");
     assert_eq!(
-        Potential::<CliConfiguration>::from("{ main }").actualize(&mut budget()).unwrap(),
+        Potential::<CliConfiguration>::from("{ main }")
+            .actualize(&mut budget())
+            .unwrap(),
         generated
     );
     let refused = |path: &str, reason: &str| RefusedFile {

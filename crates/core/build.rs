@@ -4,7 +4,8 @@
 use ethos_zero::{Actualizing, File, Generating, Potential};
 
 fn main() {
-    let manifest = std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest"));
+    let manifest =
+        std::path::PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").expect("manifest"));
     let ethos = manifest.join("../../ethos");
     for name in ["memory", "operation"] {
         let source_path = ethos.join(format!("{name}.ethos"));

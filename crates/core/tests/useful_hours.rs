@@ -9,8 +9,8 @@ use meta_signal_energy_nexus::Set;
 use signal_energy_nexus::{
     Allowed, At, Baseline, Decimating, Duration, Expected, FiniteDecimal, Hour, Hours, HoursLeft,
     Instant, Minutes, Name, Override, Pace, PerUsefulHour, Percent, Provider, Reading, Resets,
-    Since, Span, SpendBy_Data, Standing, Target, To, Until, UsefulLeft, Used, Usefulness,
-    Weekday, Window,
+    Since, Span, SpendBy_Data, Standing, Target, To, Until, Used, UsefulLeft, Usefulness, Weekday,
+    Window,
 };
 
 /// The instant every setting below is configured at: his reading, 13
@@ -94,7 +94,9 @@ fn baseline(percent: i64) -> Set {
 /// The usefulness that counts at a local time.
 fn usefulness_at(memory: &Memory, text: &str) -> i64 {
     let zone = zone();
-    UsefulTime::new(memory.configuration(), &zone).at(local(text)).0
+    UsefulTime::new(memory.configuration(), &zone)
+        .at(local(text))
+        .0
 }
 
 fn decimal(value: f64) -> FiniteDecimal {
@@ -167,9 +169,13 @@ fn the_same_energy_reads_lower_with_more_nights_ahead() {
         week(Provider::Codex, 50, at + 36 * 3600, at)
     };
     // 20:00 to 08:00 two days on: two nights and one day ahead.
-    let nights = reading("2026-11-13T20:00").pace(memory.configuration(), &zone()).remove(0);
+    let nights = reading("2026-11-13T20:00")
+        .pace(memory.configuration(), &zone())
+        .remove(0);
     // 08:00 to 20:00 the next day: two days and one night ahead.
-    let days = reading("2026-11-13T08:00").pace(memory.configuration(), &zone()).remove(0);
+    let days = reading("2026-11-13T08:00")
+        .pace(memory.configuration(), &zone())
+        .remove(0);
     assert_eq!(nights.hours_left, days.hours_left);
     assert!(nights.useful_left.0.float() < days.useful_left.0.float());
     assert!(nights.per_useful_hour.0.float() > days.per_useful_hour.0.float());
@@ -178,10 +184,26 @@ fn the_same_energy_reads_lower_with_more_nights_ahead() {
 #[test]
 fn one_who_keeps_the_weekend() {
     let memory = configured(vec![baseline(20), Set::Span(span(&WEEKDAYS, 9, 18, 100))]);
-    assert_eq!(usefulness_at(&memory, "2026-11-16T10:00"), 100, "a Monday morning");
-    assert_eq!(usefulness_at(&memory, "2026-11-16T08:59"), 20, "before nine");
-    assert_eq!(usefulness_at(&memory, "2026-11-16T18:00"), 20, "To is the hour the span ends");
-    assert_eq!(usefulness_at(&memory, "2026-11-14T10:00"), 20, "a Saturday, at the baseline");
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-16T10:00"),
+        100,
+        "a Monday morning"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-16T08:59"),
+        20,
+        "before nine"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-16T18:00"),
+        20,
+        "To is the hour the span ends"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-14T10:00"),
+        20,
+        "a Saturday, at the baseline"
+    );
 }
 
 #[test]
@@ -191,11 +213,31 @@ fn one_who_has_a_job() {
         Set::Span(span(&[Weekday::Tuesday, Weekday::Thursday], 19, 23, 100)),
         Set::Span(span(&[Weekday::Saturday, Weekday::Sunday], 9, 13, 50)),
     ]);
-    assert_eq!(usefulness_at(&memory, "2026-11-17T20:00"), 100, "a Tuesday evening");
-    assert_eq!(usefulness_at(&memory, "2026-11-18T20:00"), 20, "a Wednesday evening");
-    assert_eq!(usefulness_at(&memory, "2026-11-19T22:59"), 100, "a Thursday evening");
-    assert_eq!(usefulness_at(&memory, "2026-11-14T10:00"), 50, "a Saturday morning");
-    assert_eq!(usefulness_at(&memory, "2026-11-15T13:00"), 20, "a Sunday afternoon");
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-17T20:00"),
+        100,
+        "a Tuesday evening"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-18T20:00"),
+        20,
+        "a Wednesday evening"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-19T22:59"),
+        100,
+        "a Thursday evening"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-14T10:00"),
+        50,
+        "a Saturday morning"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-15T13:00"),
+        20,
+        "a Sunday afternoon"
+    );
 }
 
 #[test]
@@ -229,8 +271,16 @@ fn the_more_specific_span_counts() {
         Set::Span(span(&EVERY_DAY, 8, 22, 100)),
         Set::Span(span(&WEEKDAYS, 9, 18, 50)),
     ]);
-    assert_eq!(usefulness_at(&memory, "2026-11-16T10:00"), 50, "a Monday: five days over seven");
-    assert_eq!(usefulness_at(&memory, "2026-11-14T10:00"), 100, "a Saturday: only the seven");
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-16T10:00"),
+        50,
+        "a Monday: five days over seven"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-14T10:00"),
+        100,
+        "a Saturday: only the seven"
+    );
     // As many days: fewer hours counts.
     let memory = configured(vec![
         Set::Span(span(&[Weekday::Monday], 10, 12, 90)),
@@ -297,10 +347,22 @@ fn a_span_whose_to_is_before_its_from_runs_past_midnight() {
         baseline(20),
         Set::Span(span(&[Weekday::Friday], 22, 2, 80)),
     ]);
-    assert_eq!(usefulness_at(&memory, "2026-11-13T23:00"), 80, "Friday night");
-    assert_eq!(usefulness_at(&memory, "2026-11-14T01:30"), 80, "into Saturday");
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-13T23:00"),
+        80,
+        "Friday night"
+    );
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-14T01:30"),
+        80,
+        "into Saturday"
+    );
     assert_eq!(usefulness_at(&memory, "2026-11-14T02:00"), 20);
-    assert_eq!(usefulness_at(&memory, "2026-11-13T01:00"), 20, "Friday's own small hours");
+    assert_eq!(
+        usefulness_at(&memory, "2026-11-13T01:00"),
+        20,
+        "Friday's own small hours"
+    );
 }
 
 #[test]
@@ -323,7 +385,11 @@ fn the_hours_are_the_owners_local_hours_through_daylight_saving() {
         local_in("2026-11-01T00:00", &central),
         local_in("2026-11-02T00:00", &central),
     );
-    assert_eq!(UsefulTime::hours(day), decimal(16.2), "14 at 100 and 11 at 20");
+    assert_eq!(
+        UsefulTime::hours(day),
+        decimal(16.2),
+        "14 at 100 and 11 at 20"
+    );
 }
 
 #[test]
@@ -343,7 +409,11 @@ fn a_window_whose_every_hour_counts_nothing_counts_time_plainly() {
     let pace = codex_week().pace(memory.configuration(), &zone()).remove(0);
     assert_eq!(pace.expected.0, Percent(26));
     assert_eq!(pace.useful_left.0, decimal(0.0));
-    assert_eq!(pace.per_useful_hour.0, decimal(65.0), "the whole percent left");
+    assert_eq!(
+        pace.per_useful_hour.0,
+        decimal(65.0),
+        "the whole percent left"
+    );
 }
 
 #[test]
@@ -352,7 +422,10 @@ fn a_spend_by_target_counts_its_useful_hours_to_so_many_hours_before_the_reset()
     let mut reading = codex_week();
     reading.window_vector[0].used = Used(Percent(92));
     // Spend the week whole 72 hours before it resets, Sunday 15 November, 20:21.
-    assert_eq!(local("2026-11-18T20:21") - 72 * 3600, local("2026-11-15T20:21"));
+    assert_eq!(
+        local("2026-11-18T20:21") - 72 * 3600,
+        local("2026-11-15T20:21")
+    );
     let mut memory = memory;
     memory
         .configure(
@@ -402,7 +475,10 @@ fn the_schedule_keeps_its_rules() {
             target: spend_by(-1, 50),
         }),
     ] {
-        assert!(memory.configure(refused.clone(), NOW).is_err(), "{refused:?}");
+        assert!(
+            memory.configure(refused.clone(), NOW).is_err(),
+            "{refused:?}"
+        );
     }
     assert_eq!(memory.configuration(), Memory::default().configuration());
 }
@@ -427,7 +503,10 @@ fn a_span_is_one_span_whatever_order_its_days_are_named_in() {
         "the span as it is kept"
     );
     memory
-        .configure(Set::Span(span(&[Weekday::Tuesday, Weekday::Thursday], 19, 23, 100)), NOW)
+        .configure(
+            Set::Span(span(&[Weekday::Tuesday, Weekday::Thursday], 19, 23, 100)),
+            NOW,
+        )
         .unwrap();
     assert_eq!(memory.configuration().schedule.0.len(), 1);
     memory
@@ -457,16 +536,29 @@ fn a_target_short_of_whole_expects_its_share_by_its_hours_before_the_reset() {
             provider: Provider::Codex,
             target: spend_by(72, 100),
         }));
-        reading.pace(configured(sets).configuration(), &zone()).remove(0)
+        reading
+            .pace(configured(sets).configuration(), &zone())
+            .remove(0)
     };
     // The same hours ahead; half the share expected, and 20% left to spend
     // in them, not 70%.
     assert_eq!(pace.hours_left, whole.hours_left);
     assert_eq!(pace.useful_left, whole.useful_left);
-    assert_eq!(whole.expected.0.0, 45);
-    assert_eq!(pace.expected.0.0, 22, "half of the useful time's share, 45 of 100 for the whole");
-    assert_eq!(pace.per_useful_hour.0, decimal(0.56), "20 over 35.5 useful hours");
-    assert_eq!(pace.standing, Standing::Over, "30 used where 22 was meant by now");
+    assert_eq!(whole.expected.0 .0, 45);
+    assert_eq!(
+        pace.expected.0 .0, 22,
+        "half of the useful time's share, 45 of 100 for the whole"
+    );
+    assert_eq!(
+        pace.per_useful_hour.0,
+        decimal(0.56),
+        "20 over 35.5 useful hours"
+    );
+    assert_eq!(
+        pace.standing,
+        Standing::Over,
+        "30 used where 22 was meant by now"
+    );
 }
 
 #[test]
@@ -483,8 +575,12 @@ fn an_override_whose_until_has_passed_goes_at_the_next_change_of_the_schedule() 
     };
     let mut memory = Memory::default();
     let before = Instant(1794400000);
-    memory.configure(Set::Override(past.clone()), before).unwrap();
-    memory.configure(Set::Override(ahead.clone()), before).unwrap();
+    memory
+        .configure(Set::Override(past.clone()), before)
+        .unwrap();
+    memory
+        .configure(Set::Override(ahead.clone()), before)
+        .unwrap();
     assert_eq!(memory.configuration().override_vector.len(), 2);
     // A setting that is no change of the schedule leaves it.
     memory
@@ -582,14 +678,13 @@ mod datom_text {
                 self.provider,
                 self.name,
                 target,
-                self.expected.0.0,
-                self.used.0.0,
+                self.expected.0 .0,
+                self.used.0 .0,
                 self.standing,
-                self.hours_left.0.0,
+                self.hours_left.0 .0,
                 self.useful_left.0.float(),
                 self.per_useful_hour.0.float()
             )
         }
     }
 }
-

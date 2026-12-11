@@ -21,7 +21,7 @@
 //! When nothing happens, nothing is read.
 use energy_nexus_core::Resetting;
 use energy_nexus_emission::TurnEnd;
-use signal_energy_nexus::{Provider, Reading, Refused, Output};
+use signal_energy_nexus::{Output, Provider, Reading, Refused};
 use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -58,7 +58,12 @@ pub trait Clock: Send + 'static {
     /// Sets the provider's alarm at `at`, Unix seconds, replacing the one
     /// set before, or clears it (`None`). A fired alarm is sent on `events`
     /// as `WindowReset`.
-    fn alarm(&mut self, provider: &Provider, at: Option<i64>, events: &mpsc::UnboundedSender<Event>);
+    fn alarm(
+        &mut self,
+        provider: &Provider,
+        at: Option<i64>,
+        events: &mpsc::UnboundedSender<Event>,
+    );
 }
 /// The system's wall clock. Each provider's alarm is a timerfd on
 /// `CLOCK_REALTIME`, set with `TFD_TIMER_ABSTIME` at the reset's Unix instant:
@@ -109,7 +114,12 @@ impl Clock for WallClock {
             .map(|elapsed| elapsed.as_secs() as i64)
             .unwrap_or(0)
     }
-    fn alarm(&mut self, provider: &Provider, at: Option<i64>, events: &mpsc::UnboundedSender<Event>) {
+    fn alarm(
+        &mut self,
+        provider: &Provider,
+        at: Option<i64>,
+        events: &mpsc::UnboundedSender<Event>,
+    ) {
         use nix::sys::time::TimeSpec;
         use nix::sys::timerfd::{Expiration, TimerSetTimeFlags};
         let Some(timer) = self.timer(provider, events) else {
@@ -210,10 +220,10 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
     fn reading(&mut self, reading: &Reading) {
         let resets = reading.next_reset().map(|instant| instant.0);
         let track = self.track(&reading.provider);
-        if track.read_at.is_some_and(|known| reading.at.0.0 <= known) {
+        if track.read_at.is_some_and(|known| reading.at.0 .0 <= known) {
             return;
         }
-        track.read_at = Some(reading.at.0.0);
+        track.read_at = Some(reading.at.0 .0);
         self.resets(&reading.provider, resets);
     }
     fn resets(&mut self, provider: &Provider, at: Option<i64>) {
@@ -225,7 +235,7 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
             Event::TurnEndsObserved(ends) => {
                 for end in ends {
                     let track = self.track(&end.provider);
-                    track.turn_ended_at = track.turn_ended_at.max(Some(end.at.0.0));
+                    track.turn_ended_at = track.turn_ended_at.max(Some(end.at.0 .0));
                     if track.stale() {
                         self.want(end.provider);
                     }
@@ -233,7 +243,7 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
             }
             Event::TurnEnded(end) => {
                 let track = self.track(&end.provider);
-                track.turn_ended_at = track.turn_ended_at.max(Some(end.at.0.0));
+                track.turn_ended_at = track.turn_ended_at.max(Some(end.at.0 .0));
                 self.want(end.provider);
             }
             Event::Question(provider, answer) => {
@@ -344,7 +354,12 @@ mod tests {
         fn unix_now(&self) -> i64 {
             self.unix + (tokio::time::Instant::now() - self.origin).as_secs() as i64
         }
-        fn alarm(&mut self, provider: &Provider, at: Option<i64>, events: &mpsc::UnboundedSender<Event>) {
+        fn alarm(
+            &mut self,
+            provider: &Provider,
+            at: Option<i64>,
+            events: &mpsc::UnboundedSender<Event>,
+        ) {
             self.alarms.retain(|(known, task)| {
                 let replaced = known == provider;
                 if replaced {
@@ -353,8 +368,7 @@ mod tests {
                 !replaced
             });
             if let Some(at) = at {
-                let deadline =
-                    self.origin + Duration::from_secs((at - self.unix).max(0) as u64);
+                let deadline = self.origin + Duration::from_secs((at - self.unix).max(0) as u64);
                 let events = events.clone();
                 let named = provider.clone();
                 let task = tokio::spawn(async move {
@@ -366,6 +380,9 @@ mod tests {
         }
     }
 
+    /// One alarm the clock holds: its provider, the wall instant it falls at
+    /// and where it is sent.
+    type Alarm = (Provider, i64, mpsc::UnboundedSender<Event>);
     /// A wall clock that jumps while the monotonic clock stands still, as
     /// over a suspend or a clock step: each alarm is held as its wall-clock
     /// instant, as the kernel holds an absolute `CLOCK_REALTIME` timer, and
@@ -373,7 +390,7 @@ mod tests {
     #[derive(Clone)]
     struct SteppedClock {
         wall: Arc<Mutex<i64>>,
-        alarms: Arc<Mutex<Vec<(Provider, i64, mpsc::UnboundedSender<Event>)>>>,
+        alarms: Arc<Mutex<Vec<Alarm>>>,
     }
     impl SteppedClock {
         fn at(unix: i64) -> Self {
@@ -385,20 +402,28 @@ mod tests {
         /// The wall clock is set to `unix`; every alarm passed fires.
         fn step(&self, unix: i64) {
             *self.wall.lock().unwrap() = unix;
-            self.alarms.lock().unwrap().retain(|(provider, at, events)| {
-                let due = *at <= unix;
-                if due {
-                    let _ = events.send(Event::WindowReset(provider.clone()));
-                }
-                !due
-            });
+            self.alarms
+                .lock()
+                .unwrap()
+                .retain(|(provider, at, events)| {
+                    let due = *at <= unix;
+                    if due {
+                        let _ = events.send(Event::WindowReset(provider.clone()));
+                    }
+                    !due
+                });
         }
     }
     impl Clock for SteppedClock {
         fn unix_now(&self) -> i64 {
             *self.wall.lock().unwrap()
         }
-        fn alarm(&mut self, provider: &Provider, at: Option<i64>, events: &mpsc::UnboundedSender<Event>) {
+        fn alarm(
+            &mut self,
+            provider: &Provider,
+            at: Option<i64>,
+            events: &mpsc::UnboundedSender<Event>,
+        ) {
             let mut alarms = self.alarms.lock().unwrap();
             alarms.retain(|(known, _, _)| known != provider);
             if let Some(at) = at {
@@ -465,7 +490,10 @@ mod tests {
             self.reads.lock().unwrap().clone()
         }
         fn count(&self, provider: &Provider) -> usize {
-            self.reads().iter().filter(|(read, _)| read == provider).count()
+            self.reads()
+                .iter()
+                .filter(|(read, _)| read == provider)
+                .count()
         }
         fn remember(&self, reading: Reading) {
             let mut latest = self.latest.lock().unwrap();
@@ -475,7 +503,10 @@ mod tests {
     }
     impl Reads for Provided {
         async fn read(&self, provider: Provider) -> Output {
-            self.reads.lock().unwrap().push((provider.clone(), self.now()));
+            self.reads
+                .lock()
+                .unwrap()
+                .push((provider.clone(), self.now()));
             if let Some(gate) = &self.gate {
                 gate.acquire().await.unwrap().forget();
             }
@@ -486,7 +517,11 @@ mod tests {
                 return self.recall(provider).await;
             }
             let at = self.now();
-            let resets = if self.next_reset > 0 { at + self.next_reset } else { 0 };
+            let resets = if self.next_reset > 0 {
+                at + self.next_reset
+            } else {
+                0
+            };
             let reading = reading(provider, at, resets);
             self.remember(reading.clone());
             Output::Read(Read_Data {
@@ -552,15 +587,29 @@ mod tests {
         let events = started(&provided, Vec::new());
         events.send(ended(Provider::Claude, START)).unwrap();
         settle().await;
-        assert_eq!(provided.count(&Provider::Claude), 1, "the first starts a read");
+        assert_eq!(
+            provided.count(&Provider::Claude),
+            1,
+            "the first starts a read"
+        );
         for second in 1..=5 {
-            events.send(ended(Provider::Claude, START + second)).unwrap();
+            events
+                .send(ended(Provider::Claude, START + second))
+                .unwrap();
         }
         settle().await;
-        assert_eq!(provided.count(&Provider::Claude), 1, "the burst waits on it");
+        assert_eq!(
+            provided.count(&Provider::Claude),
+            1,
+            "the burst waits on it"
+        );
         provided.release();
         settle().await;
-        assert_eq!(provided.count(&Provider::Claude), 2, "one follow-up for the burst");
+        assert_eq!(
+            provided.count(&Provider::Claude),
+            2,
+            "one follow-up for the burst"
+        );
         provided.release();
         settle().await;
         assert_eq!(provided.count(&Provider::Claude), 2, "and nothing after it");
@@ -618,10 +667,18 @@ mod tests {
             vec![reading(Provider::Claude, START - 7_200, START - 3_600)],
         );
         settle().await;
-        assert_eq!(provided.count(&Provider::Claude), 1, "the reset that had come");
+        assert_eq!(
+            provided.count(&Provider::Claude),
+            1,
+            "the reset that had come"
+        );
         tokio::time::sleep(Duration::from_secs(3_600)).await;
         settle().await;
-        assert_eq!(provided.count(&Provider::Claude), 1, "nothing for the held reading");
+        assert_eq!(
+            provided.count(&Provider::Claude),
+            1,
+            "nothing for the held reading"
+        );
         let answer = asked(&events, Provider::Claude).await;
         assert!(matches!(&answer, Output::Read(read) if read.reading.at.0.0 == START - 7_200));
     }
@@ -674,7 +731,10 @@ mod tests {
             }]))
             .unwrap();
         let answer = asked(&events, Provider::Codex).await;
-        assert!(provided.reads().is_empty(), "a fresh reading is not read again");
+        assert!(
+            provided.reads().is_empty(),
+            "a fresh reading is not read again"
+        );
         assert!(matches!(answer, Output::Read(read) if read.reading == older));
         // A turn end whose read fails leaves the memory older than it: the
         // next question reads.
@@ -685,7 +745,11 @@ mod tests {
         *provided.down.lock().unwrap() = false;
         tokio::time::sleep(Duration::from_secs(5)).await;
         let answer = asked(&events, Provider::Codex).await;
-        assert_eq!(provided.count(&Provider::Codex), 2, "a stale reading is read first");
+        assert_eq!(
+            provided.count(&Provider::Codex),
+            2,
+            "a stale reading is read first"
+        );
         assert!(
             matches!(&answer, Output::Read(read) if read.reading.at.0.0 > START),
             "answered with the new reading: {answer:?}"
@@ -710,7 +774,11 @@ mod tests {
             async move { asked(&events, Provider::Claude).await }
         });
         settle().await;
-        assert_eq!(provided.count(&Provider::Claude), 1, "the second waits on the read in flight");
+        assert_eq!(
+            provided.count(&Provider::Claude),
+            1,
+            "the second waits on the read in flight"
+        );
         provided.release();
         assert!(matches!(first.await.unwrap(), Output::Read(_)));
         assert!(matches!(second.await.unwrap(), Output::Read(_)));

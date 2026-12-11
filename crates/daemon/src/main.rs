@@ -4,21 +4,20 @@ use energy_nexus_core::operation::{
     Faulting_Data, Operation, Outcome as OperationOutcome, Reminding_Data,
 };
 use energy_nexus_core::{
-    Configuring, Levelling, Memory, NotCarried, OwnerZone, Pacing, RedeemDecision, Redeeming, Remembering,
-    Reminding, SessionFault,
+    Configuring, Levelling, Memory, NotCarried, OwnerZone, Pacing, RedeemDecision, Redeeming,
+    Remembering, Reminding, SessionFault,
 };
 use energy_nexus_emission::{
     ClaudeUsage, CodexConsumeReset, CodexRateLimits, Consumption, Delivery, Emission, Failure,
     Idempotency, Input as EmissionInput, Observation, Outcome as ExternalOutcome,
     Output as EmissionOutput, Send, SendFault,
 };
-use meta_signal_energy_nexus::ConfigureRefused;
-use schedule::{Clock, Event, Reads, Schedule, WallClock};
 use energy_nexus_wire::{
     AnnouncesReadiness, Declared, Framing, MemoryPathing, MemoryRefusal, OwnedSockets,
-    OwningSockets, Persisted, Place, PlacedSocket, PlacesSocket, Readiness, SocketPathing,
-    Upgrade,
+    OwningSockets, Persisted, Place, PlacedSocket, PlacesSocket, Readiness, SocketPathing, Upgrade,
 };
+use meta_signal_energy_nexus::ConfigureRefused;
+use schedule::{Clock, Event, Reads, Schedule, WallClock};
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use signal_energy_nexus::{
     Answerable, Call, Changed_Data, ContractMismatch, Instant, Output, Provider, Read_Data,
@@ -91,7 +90,9 @@ impl Emitting for Nexus {
             .map_err(|error| format!("{error:?}"))?
         {
             EmissionOutput::Emitted(outcome) => Ok(outcome),
-            other => Err(format!("the translator answered an emission with {other:?}")),
+            other => Err(format!(
+                "the translator answered an emission with {other:?}"
+            )),
         }
     }
 }
@@ -144,7 +145,9 @@ impl Nexus {
                     Provider::Claude => Emission::ClaudeUsage(ClaudeUsage {}),
                 };
                 match self.emit(emission) {
-                    Ok(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(reading)))
+                    Ok(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(
+                        reading,
+                    )))
                     | Ok(ExternalOutcome::ClaudeUsageObserved(Observation::Observed(reading))) => {
                         self.withheld.remove(&provider);
                         OperationOutcome::Read(reading)
@@ -231,7 +234,10 @@ trait Acting {
 impl Acting for Nexus {
     fn held(&self, provider: &Provider, now: i64) -> String {
         match self.memory.latest(provider) {
-            Some(latest) => format!("the reading held, {} seconds old", now - latest.reading.at.0.0),
+            Some(latest) => format!(
+                "the reading held, {} seconds old",
+                now - latest.reading.at.0 .0
+            ),
             None => "no reading held".to_string(),
         }
     }
@@ -375,7 +381,9 @@ fn subscribe(
     let mut stream = match opened {
         Ok(stream) => stream,
         Err(error) => {
-            eprintln!("energy-nexus: turn ends not subscribed, the translator is unreachable: {error}");
+            eprintln!(
+                "energy-nexus: turn ends not subscribed, the translator is unreachable: {error}"
+            );
             return;
         }
     };
@@ -435,13 +443,11 @@ impl Serving for Place {
         for held in &uncarried {
             match held {
                 NotCarried::Reminder(reminder) => {
-                    let address = &reminder.recipient.0;
                     eprintln!(
-                        "energy-nexus: reminder not carried, its recipient names a layer and Flow \
-                         addresses a model: {reminder}; configure it again with the model that \
-                         serves it: energy-nexus-meta \
-                         'Configure.Reminder.{{ {:?} {:?} {{ {:?} {} <Model> }} }}'",
-                        reminder.provider, reminder.level, address.aspect, address.topic
+                        "energy-nexus: reminder not carried, its recipient names no faculty and \
+                         Flow names a flow by its faculty: {reminder}; set it again on the new \
+                         wire with the faculty that serves it: energy-nexus-meta \
+                         'Configure.Reminder.{{ <Provider> <Level> {{ <Role> <Domain> }} }}'"
                     );
                 }
                 NotCarried::Instant(_) | NotCarried::WindowTarget(_) => {
@@ -645,10 +651,13 @@ mod tests {
     }
 
     fn used(memory: &Memory) -> Percent {
-        memory.latest(&Provider::Codex).unwrap().reading.window_vector[0]
+        memory
+            .latest(&Provider::Codex)
+            .unwrap()
+            .reading
+            .window_vector[0]
             .used
             .0
-            .clone()
     }
 
     fn on_disk(root: &std::path::Path) -> Memory {
@@ -709,7 +718,11 @@ mod tests {
                     let _ = stream.write_frame(signal.bytes());
                 }
             });
-            Self { calls, answer, faults }
+            Self {
+                calls,
+                answer,
+                faults,
+            }
         }
         fn answers(&self, outcome: ExternalOutcome) {
             *self.answer.lock().unwrap() = outcome;
@@ -736,7 +749,12 @@ mod tests {
         }
     }
 
-    fn held_nexus(name: &str, provider: Provider, used: i64, taken: i64) -> (Nexus, std::path::PathBuf) {
+    fn held_nexus(
+        name: &str,
+        provider: Provider,
+        used: i64,
+        taken: i64,
+    ) -> (Nexus, std::path::PathBuf) {
         let root = std::env::temp_dir().join(format!("energy-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut nexus = nexus(&root);
@@ -763,13 +781,22 @@ mod tests {
         };
         assert_eq!(translator.calls(), 1, "the fresh reading was tried");
         assert_eq!(read.reading.provider, Provider::Claude);
-        assert_eq!(read.reading.at.0, Instant(4_700), "its own instant is its age");
-        assert_eq!(used_by(&nexus.memory, &Provider::Claude), Percent(10), "nothing was levelled");
+        assert_eq!(
+            read.reading.at.0,
+            Instant(4_700),
+            "its own instant is its age"
+        );
+        assert_eq!(
+            used_by(&nexus.memory, &Provider::Claude),
+            Percent(10),
+            "nothing was levelled"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn a_refused_subscription_is_carried_by_every_read_from_its_first_instant_until_flow_takes_it() {
+    fn a_refused_subscription_is_carried_by_every_read_from_its_first_instant_until_flow_takes_it()
+    {
         at(5_000);
         let (mut nexus, root) = held_nexus("turn-ends-refused", Provider::Claude, 10, 4_700);
         let mismatch = |since: i64| ContractMismatch {
@@ -842,8 +869,15 @@ mod tests {
             fresh.clone(),
         )));
         let answer = nexus.read(Provider::Claude);
-        assert!(matches!(&answer, Output::Read(read) if read.reading == fresh), "{answer:?}");
-        assert_eq!(translator.calls(), 2, "read once the retry-after had passed");
+        assert!(
+            matches!(&answer, Output::Read(read) if read.reading == fresh),
+            "{answer:?}"
+        );
+        assert_eq!(
+            translator.calls(),
+            2,
+            "read once the retry-after had passed"
+        );
         assert!(nexus.withheld.is_empty(), "a reading taken ends the wait");
         at(1_061);
         let _ = nexus.read(Provider::Claude);
@@ -872,7 +906,9 @@ mod tests {
         let _ = nexus.read(Provider::Claude);
         let mut codex = reading(20);
         codex.at = signal_energy_nexus::At(Instant(1_000));
-        translator.answers(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(codex)));
+        translator.answers(ExternalOutcome::CodexRateLimitsObserved(
+            Observation::Observed(codex),
+        ));
         let answer = nexus.read(Provider::Codex);
         assert!(matches!(&answer, Output::Read(read) if read.reading.provider == Provider::Codex));
         assert_eq!(translator.calls(), 2, "Codex was read while Claude waited");
@@ -880,10 +916,9 @@ mod tests {
     }
 
     fn recipient(topic: &str) -> signal_energy_nexus::Recipient {
-        signal_energy_nexus::Recipient(signal_energy_nexus::Address {
-            aspect: signal_flow::Aspect::Mind,
-            topic: signal_flow::Topic(topic.into()),
-            model: signal_flow::Model::Sol,
+        signal_energy_nexus::Recipient(signal_energy_nexus::Faculty {
+            role: flow_ethos::Role::Code,
+            domain: flow_ethos::OpenEnum::named(topic, ()).unwrap(),
         })
     }
 
@@ -906,7 +941,8 @@ mod tests {
     #[test]
     fn a_session_spent_out_is_told_once_per_session_window_to_whoever_a_reminder_names() {
         at(10_000);
-        let root = std::env::temp_dir().join(format!("energy-session-fault-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("energy-session-fault-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut nexus = nexus(&root);
         nexus.now = fixed_now;
@@ -925,7 +961,9 @@ mod tests {
         ];
         let translator = Translating::at(&nexus);
         let observe = |reading: Reading| {
-            translator.answers(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(reading)));
+            translator.answers(ExternalOutcome::CodexRateLimitsObserved(
+                Observation::Observed(reading),
+            ));
         };
         let told = |count: usize| {
             let faults = translator.faults();
@@ -941,8 +979,11 @@ mod tests {
         // It runs out: the Pace says Spent, and each recipient is told once.
         observe(session(100, 12_000, 10_100));
         let answer = nexus.read(Provider::Codex);
-        assert!(matches!(&answer, Output::Read(read)
-            if read.pace_vector[0].standing == signal_energy_nexus::Standing::Spent), "{answer:?}");
+        assert!(
+            matches!(&answer, Output::Read(read)
+            if read.pace_vector[0].standing == signal_energy_nexus::Standing::Spent),
+            "{answer:?}"
+        );
         let faults = translator.faults();
         assert_eq!(
             faults,
@@ -987,14 +1028,18 @@ mod tests {
         let translator = Translating::at(&nexus);
         let mut full = session(40, 12_000, 10_000);
         full.window_vector[1].used = signal_energy_nexus::Used(Percent(100));
-        translator.answers(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(full)));
+        translator.answers(ExternalOutcome::CodexRateLimitsObserved(
+            Observation::Observed(full),
+        ));
         nexus.read(Provider::Codex);
         assert!(translator.faults().is_empty());
         let _ = std::fs::remove_dir_all(&root);
     }
 
     fn used_by(memory: &Memory, provider: &Provider) -> Percent {
-        memory.latest(provider).unwrap().reading.window_vector[0].used.0.clone()
+        memory.latest(provider).unwrap().reading.window_vector[0]
+            .used
+            .0
     }
 
     #[test]
@@ -1013,7 +1058,11 @@ mod tests {
         assert!(
             matches!(&outcome, OperationOutcome::Failed(Refused::RuleRefused(reason)) if reason.starts_with("memory not persisted")),
         );
-        assert_eq!(used(&nexus.memory), Percent(10), "the memory in use is the committed one");
+        assert_eq!(
+            used(&nexus.memory),
+            Percent(10),
+            "the memory in use is the committed one"
+        );
         assert_eq!(std::fs::read(root.join("energy.rkyv")).unwrap(), committed);
         // the next attempt is answered on its own: once the save succeeds, it commits
         std::fs::remove_dir(root.join("energy.new")).unwrap();

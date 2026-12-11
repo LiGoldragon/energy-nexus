@@ -22,7 +22,10 @@ const HEADER: usize = 8 + 4 + 8;
 pub enum MemoryRefusal {
     /// The entry exists and could not be read: a directory, a dangling
     /// link, a file without permission.
-    Read { path: PathBuf, source: std::io::Error },
+    Read {
+        path: PathBuf,
+        source: std::io::Error,
+    },
     /// Empty, shorter than its envelope, or an archive whose length
     /// differs from the length the envelope declares.
     Truncated { path: PathBuf, found: u64 },
@@ -37,7 +40,10 @@ pub enum MemoryRefusal {
     /// The archive, or a rule its content must keep, is invalid.
     Payload { path: PathBuf, reason: String },
     /// The memory could not be written.
-    Write { path: PathBuf, source: std::io::Error },
+    Write {
+        path: PathBuf,
+        source: std::io::Error,
+    },
 }
 impl std::fmt::Display for MemoryRefusal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -198,7 +204,7 @@ pub trait Persisted: Sized {
             });
         }
         let declared = u64::from_le_bytes(bytes[12..20].try_into().expect("eight bytes"));
-        if u64::try_from(bytes.len() - HEADER).map_or(true, |actual| actual != declared) {
+        if u64::try_from(bytes.len() - HEADER).ok() != Some(declared) {
             return Err(truncated(bytes.len()));
         }
         aligned.extend_from_slice(&bytes[HEADER..]);
@@ -233,9 +239,9 @@ pub trait Persisted: Sized {
             path: path.to_owned(),
             source,
         };
-        let archive = self
-            .to_archive()
-            .map_err(|reason| failure(std::io::Error::new(std::io::ErrorKind::InvalidData, reason)))?;
+        let archive = self.to_archive().map_err(|reason| {
+            failure(std::io::Error::new(std::io::ErrorKind::InvalidData, reason))
+        })?;
         let mut bytes = Vec::with_capacity(HEADER + archive.len());
         bytes.extend_from_slice(&Self::ENVELOPE.magic);
         bytes.extend_from_slice(&Self::ENVELOPE.version.to_le_bytes());

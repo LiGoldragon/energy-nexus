@@ -158,8 +158,9 @@ pub(crate) trait FlowFraming {
 }
 impl<T: Read + Write> FlowFraming for T {
     fn write_flow_frame(&mut self, bytes: &[u8]) -> std::io::Result<()> {
-        let length = u32::try_from(bytes.len())
-            .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidInput, "frame too large"))?;
+        let length = u32::try_from(bytes.len()).map_err(|_| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "frame too large")
+        })?;
         self.write_all(&length.to_be_bytes())?;
         self.write_all(bytes)?;
         self.flush()
@@ -213,14 +214,16 @@ impl CodexCalling for Translator {
             .ok()
             .and_then(|programs| programs.codex_program.0.clone())
             .ok_or("Codex program is unconfigured")?;
-        let mut server = AppServer(Command::new(program)
-            .arg("app-server")
-            .current_dir(directory.path())
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| e.to_string())?);
+        let mut server = AppServer(
+            Command::new(program)
+                .arg("app-server")
+                .current_dir(directory.path())
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| e.to_string())?,
+        );
         let mut input = server.0.stdin.take().ok_or("app-server stdin")?;
         for request in [
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"energy-nexus","title":"energy-nexus","version":"1"}}}),
@@ -300,7 +303,10 @@ impl Emittable<Translator> for ClaudeUsage {
 }
 impl Emittable<Translator> for Send {
     fn emit(&self, translator: &Translator) -> Delivery {
-        translator.notify(&self.recipient, reminder_notice(&self.provider, &self.level))
+        translator.notify(
+            &self.recipient,
+            reminder_notice(&self.provider, &self.level),
+        )
     }
 }
 impl Emittable<Translator> for SendFault {
@@ -394,9 +400,11 @@ impl Translator {
                 // Reminders reach Flow on its socket at the place, as
                 // Signal: no Flow program is run, and none is kept.
                 meta_signal_energy_nexus::Program::Flow => {
-                    return Err("no Flow program is used: reminders reach the Flow Nexus on \
+                    return Err(
+                        "no Flow program is used: reminders reach the Flow Nexus on \
                                 its socket at the place, as Signal"
-                        .into())
+                            .into(),
+                    )
                 }
             },
             meta_signal_energy_nexus::Set::Credentials(value) => {
@@ -458,8 +466,7 @@ impl Translator {
             let Ok(bytes) = nexus.read_frame() else {
                 return;
             };
-            let Ok(response) = Signal::<signal_energy_nexus::Output>::from(bytes).restore()
-            else {
+            let Ok(response) = Signal::<signal_energy_nexus::Output>::from(bytes).restore() else {
                 return;
             };
             let text = encode(&response);
@@ -515,8 +522,7 @@ impl Translator {
         let Ok(bytes) = nexus.read_frame() else {
             return;
         };
-        let Ok(response) = Signal::<meta_signal_energy_nexus::Output>::from(bytes).restore()
-        else {
+        let Ok(response) = Signal::<meta_signal_energy_nexus::Output>::from(bytes).restore() else {
             return;
         };
         let _ = client.write_frame(encode(&response).as_bytes());
@@ -615,7 +621,9 @@ fn codex_reading(value: &Value) -> Option<Reading> {
                     .unwrap_or(0.0)
                     .round() as i64,
             )),
-            resets: Resets(Instant(window.get("resetsAt").and_then(Value::as_i64).unwrap_or(0))),
+            resets: Resets(Instant(
+                window.get("resetsAt").and_then(Value::as_i64).unwrap_or(0),
+            )),
             duration: Duration(Minutes(duration)),
         });
     }
@@ -634,7 +642,9 @@ fn codex_reading(value: &Value) -> Option<Reading> {
                     "redeemed" => ResetStatus::Redeemed,
                     _ => return None,
                 },
-                expires: Expires(Instant(credit.get("expiresAt").and_then(Value::as_i64).unwrap_or(0))),
+                expires: Expires(Instant(
+                    credit.get("expiresAt").and_then(Value::as_i64).unwrap_or(0),
+                )),
             })
         })
         .collect();
@@ -746,7 +756,9 @@ fn claude_document(value: &Value) -> Option<Reading> {
                     .unwrap_or(0.0)
                     .round() as i64,
             )),
-            resets: Resets(Instant(rfc3339(window.get("resets_at").unwrap_or(&Value::Null)))),
+            resets: Resets(Instant(rfc3339(
+                window.get("resets_at").unwrap_or(&Value::Null),
+            ))),
             duration: Duration(Minutes(duration)),
         });
     }
@@ -769,7 +781,9 @@ fn claude_document(value: &Value) -> Option<Reading> {
             windows.push(Window {
                 name: Name::FableWeek,
                 used: Used(Percent((used * 100.0 / allowance).round() as i64)),
-                resets: Resets(Instant(rfc3339(week.get("resets_at").unwrap_or(&Value::Null)))),
+                resets: Resets(Instant(rfc3339(
+                    week.get("resets_at").unwrap_or(&Value::Null),
+                ))),
                 duration: Duration(Minutes(10080)),
             });
         }
@@ -801,9 +815,7 @@ fn reminder_notice(provider: &Provider, level: &Level) -> String {
 }
 /// The notice a spent Session carries: the pace of work is the fault.
 fn fault_notice(provider: &Provider) -> String {
-    format!(
-        "Energy {provider:?} Session is spent out: a fault in the pace of work."
-    )
+    format!("Energy {provider:?} Session is spent out: a fault in the pace of work.")
 }
 #[cfg(test)]
 mod tests {
@@ -879,7 +891,10 @@ mod tests {
         );
         assert_eq!(retry_after_seconds("7", 0), Some(7));
         assert_eq!(retry_after_seconds("soon", 0), None);
-        assert_eq!(retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT", 1_445_412_580), Some(0));
+        assert_eq!(
+            retry_after_seconds("Wed, 21 Oct 2015 07:28:00 GMT", 1_445_412_580),
+            Some(0)
+        );
     }
     #[test]
     fn claude_read_refused_without_a_retry_after_records_none() {
@@ -905,9 +920,8 @@ mod tests {
     #[test]
     fn claude_read_answered_with_no_json_is_unreadable_with_its_status() {
         let directory = tempfile::tempdir().unwrap();
-        let endpoint = answering(
-            "HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\nnope",
-        );
+        let endpoint =
+            answering("HTTP/1.1 200 OK\r\ncontent-length: 4\r\nconnection: close\r\n\r\nnope");
         assert_eq!(
             claude_reading(&endpoint, &credentials(directory.path()), 1_000),
             Err(failed(Some(200), None, Cause::AnswerUnreadable))
@@ -938,11 +952,20 @@ mod tests {
     }
     #[test]
     fn a_failed_reading_is_one_journal_line_with_its_status_and_retry_after() {
-        let line = down_line(&Provider::Claude, &failed(Some(429), Some(30), Cause::Refused));
+        let line = down_line(
+            &Provider::Claude,
+            &failed(Some(429), Some(30), Cause::Refused),
+        );
         println!("{line}");
         assert!(!line.contains('\n'), "{line}");
-        assert!(line.starts_with("energy-translator: Claude reading failed: "), "{line}");
-        assert!(line.contains("Refused") && line.contains("429") && line.contains("30"), "{line}");
+        assert!(
+            line.starts_with("energy-translator: Claude reading failed: "),
+            "{line}"
+        );
+        assert!(
+            line.contains("Refused") && line.contains("429") && line.contains("30"),
+            "{line}"
+        );
     }
     #[test]
     fn claude_missing_window_is_absent() {
@@ -963,13 +986,12 @@ mod tests {
         })
     }
     fn recipient() -> signal_energy_nexus::Recipient {
-        signal_energy_nexus::Recipient(signal_energy_nexus::Address {
-            aspect: signal_flow::Aspect::Mind,
-            topic: signal_flow::Topic("energyNexus".into()),
-            model: signal_flow::Model::Sol,
+        signal_energy_nexus::Recipient(signal_energy_nexus::Faculty {
+            role: flow_ethos::Role::Code,
+            domain: flow_ethos::OpenEnum::named("energyNexus", ()).unwrap(),
         })
     }
-    /// Flow at the place, as signal-flow 0.90.0 plays it: greets one
+    /// Flow at the place, as signal-flow 0.93.0 plays it: greets one
     /// connection, reads its one Input, answers `answer`, and hands the
     /// Input to the test.
     fn flow_answering(
@@ -1008,7 +1030,7 @@ mod tests {
     }
     fn notice_to(recipient: &signal_energy_nexus::Recipient, text: &str) -> signal_flow::Input {
         signal_flow::Input::Send(signal_flow::TargetedRequest {
-            target: signal_flow::Target::Addressed(recipient.0.clone()),
+            faculty: recipient.0.clone(),
             sendable_request: signal_flow::SendableRequest::Notice(text.into()),
         })
     }
@@ -1025,9 +1047,10 @@ mod tests {
         .emit(&translator);
         assert_eq!(delivery, Delivery::Sent);
         assert_eq!(
-            sent.recv_timeout(std::time::Duration::from_secs(5)).unwrap(),
+            sent.recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap(),
             notice_to(&recipient(), "Energy Codex is Low."),
-            "the reminder is Flow's typed Send of a Notice to the recipient's address"
+            "the reminder is Flow's typed Send of a Notice to the recipient's faculty"
         );
     }
     #[test]
@@ -1042,7 +1065,8 @@ mod tests {
         .emit(&translator);
         assert_eq!(delivery, Delivery::Sent);
         assert_eq!(
-            sent.recv_timeout(std::time::Duration::from_secs(5)).unwrap(),
+            sent.recv_timeout(std::time::Duration::from_secs(5))
+                .unwrap(),
             notice_to(
                 &recipient(),
                 "Energy Claude Session is spent out: a fault in the pace of work."
@@ -1085,13 +1109,21 @@ mod tests {
                 path: meta_signal_energy_nexus::Path("/home/li/.local/bin/flow-nexus".into()),
             },
         ));
-        assert!(refused.is_err(), "a Flow program is no setting: {refused:?}");
-        assert!(!translator.place.translator_memory().exists(), "nothing is saved");
+        assert!(
+            refused.is_err(),
+            "a Flow program is no setting: {refused:?}"
+        );
+        assert!(
+            !translator.place.translator_memory().exists(),
+            "nothing is saved"
+        );
     }
     #[test]
     fn codex_app_server_is_reaped_after_its_answer() {
         use std::os::unix::fs::PermissionsExt;
-        let _program = FIXTURE_PROGRAM.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _program = FIXTURE_PROGRAM
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let directory = tempfile::tempdir().unwrap();
         let pid = directory.path().join("app-server.pid");
         let program = directory.path().join("codex");
@@ -1123,12 +1155,21 @@ sleep 60
             })),
             greeting_wait: flow::GreetingWait::default(),
         };
-        let value = translator.codex_call("account/rateLimits/read", json!({})).unwrap();
+        let value = translator
+            .codex_call("account/rateLimits/read", json!({}))
+            .unwrap();
         assert_eq!(value, json!({"ok":true}));
         let child = std::fs::read_to_string(pid).unwrap();
         let process = std::path::Path::new("/proc").join(child.trim());
-        println!("app-server {} after the call: {}", child.trim(), process.exists());
-        assert!(!process.exists(), "the app-server is reaped, no zombie left");
+        println!(
+            "app-server {} after the call: {}",
+            child.trim(),
+            process.exists()
+        );
+        assert!(
+            !process.exists(),
+            "the app-server is reaped, no zombie left"
+        );
     }
     #[test]
     fn meta_query_text_fixture() {
@@ -1160,12 +1201,11 @@ sleep 60
         };
         assert!(read("Configure.Polling.5").is_err());
     }
-    fn flow_turn_end(harness_kind: signal_flow::HarnessKind, model: signal_flow::Model) -> signal_flow::TurnEnd {
+    fn flow_turn_end(harness_kind: signal_flow::HarnessKind, domain: &str) -> signal_flow::TurnEnd {
         signal_flow::TurnEnd {
-            address: signal_flow::Address {
-                aspect: signal_flow::Aspect::Psyche,
-                topic: signal_flow::Topic("core".into()),
-                model,
+            faculty: signal_flow::Faculty {
+                role: flow_ethos::Role::Design,
+                domain: flow_ethos::OpenEnum::named(domain, ()).unwrap(),
             },
             harness_kind,
             flow_id: signal_flow::FlowId("ff3882".into()),
@@ -1174,15 +1214,15 @@ sleep 60
     }
     #[test]
     fn a_flow_turn_end_maps_to_the_provider_its_harness_spends() {
-        use signal_flow::{HarnessKind, Model};
-        for (harness, model, provider) in [
-            (HarnessKind::Claude, Model::Opus, Provider::Claude),
-            (HarnessKind::Claude, Model::Fable, Provider::Claude),
-            (HarnessKind::Codex, Model::Sol, Provider::Codex),
-            (HarnessKind::Codex, Model::Luna, Provider::Codex),
+        use signal_flow::HarnessKind;
+        for (harness, domain, provider) in [
+            (HarnessKind::Claude, "core", Provider::Claude),
+            (HarnessKind::Claude, "vision", Provider::Claude),
+            (HarnessKind::Codex, "energyNexus", Provider::Codex),
+            (HarnessKind::Codex, "builder", Provider::Codex),
         ] {
             assert_eq!(
-                turn_end(&flow_turn_end(harness, model)),
+                turn_end(&flow_turn_end(harness, domain)),
                 TurnEnd {
                     provider,
                     at: At(Instant(1_762_210_000))
@@ -1192,12 +1232,14 @@ sleep 60
     }
     #[test]
     fn flow_turn_end_frames_become_energy_outcomes() {
-        use signal_flow::{HarnessKind, Model, Output};
+        use signal_flow::{HarnessKind, Output};
         let frame = |output: &Output| {
-            rkyv::to_bytes::<rkyv::rancor::Error>(output).unwrap().to_vec()
+            rkyv::to_bytes::<rkyv::rancor::Error>(output)
+                .unwrap()
+                .to_vec()
         };
-        let claude = flow_turn_end(HarnessKind::Claude, Model::Opus);
-        let codex = flow_turn_end(HarnessKind::Codex, Model::Sol);
+        let claude = flow_turn_end(HarnessKind::Claude, "core");
+        let codex = flow_turn_end(HarnessKind::Codex, "energyNexus");
         assert_eq!(
             turn_end_outcome(&frame(&Output::TurnEndsObserved(vec![
                 claude.clone(),
@@ -1212,17 +1254,16 @@ sleep 60
         assert_eq!(turn_end_outcome(b"not a frame"), EmissionOutput::Down);
     }
     fn reminder_query() -> meta_signal_energy_nexus::Input {
-        meta_signal_energy_nexus::Input::Configure(
-            meta_signal_energy_nexus::Set::Reminder(signal_energy_nexus::Reminder {
+        meta_signal_energy_nexus::Input::Configure(meta_signal_energy_nexus::Set::Reminder(
+            signal_energy_nexus::Reminder {
                 provider: Provider::Codex,
                 level: Level::Low,
-                recipient: signal_energy_nexus::Recipient(signal_energy_nexus::Address {
-                    aspect: signal_flow::Aspect::Mind,
-                    topic: signal_flow::Topic("energyNexus".into()),
-                    model: signal_flow::Model::Sol,
+                recipient: signal_energy_nexus::Recipient(signal_energy_nexus::Faculty {
+                    role: flow_ethos::Role::Code,
+                    domain: flow_ethos::OpenEnum::named("energyNexus", ()).unwrap(),
                 }),
-            }),
-        )
+            },
+        ))
     }
     fn program_query() -> meta_signal_energy_nexus::Input {
         meta_signal_energy_nexus::Input::Configure(meta_signal_energy_nexus::Set::Program(
@@ -1248,7 +1289,7 @@ sleep 60
             Potential::<meta_signal_energy_nexus::Input>::from(text).actualize(&mut budget())
         };
         assert_eq!(
-            typed("Configure.Reminder.{ Codex Low { Mind energyNexus Sol } }").unwrap(),
+            typed("Configure.Reminder.{ Codex Low { Code energyNexus } }").unwrap(),
             reminder_query()
         );
         assert_eq!(

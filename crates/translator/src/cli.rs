@@ -9,10 +9,10 @@
 //!
 //! `CliConfiguration` and `ConfigurationRefusal` are generated from
 //! `ethos/cli.ethos`, a Library of the translator's.
-use datom_codec::{Actualizing, Datomizable, Potential};
 pub use crate::generated::cli::{
     CliConfiguration, ConfigurationPath, ConfigurationRefusal, PlaceName, Reason, RefusedFile,
 };
+use datom_codec::{Actualizing, Datomizable, Potential};
 use energy_nexus_wire::Place;
 use std::ffi::OsStr;
 use std::path::PathBuf;
@@ -168,7 +168,10 @@ mod tests {
         std::fs::create_dir(directory.path().join("nexus")).unwrap();
         let file = ConfigurationFile::under(Some(directory.path().as_os_str()), None).unwrap();
         let path = file.path.to_string_lossy().into_owned();
-        assert_eq!(file.read(), Err(ConfigurationRefusal::Missing(path.clone())));
+        assert_eq!(
+            file.read(),
+            Err(ConfigurationRefusal::Missing(path.clone()))
+        );
         let printed = ConfigurationRefusal::Missing(path.clone()).to_string();
         assert!(
             printed.starts_with("Missing.") && printed.contains(&path),

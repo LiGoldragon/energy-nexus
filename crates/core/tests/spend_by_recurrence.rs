@@ -103,7 +103,11 @@ fn between_the_target_and_the_reset_the_window_is_past_its_target() {
         .pace(memory.configuration(), &TimeZone::UTC)
         .remove(0);
     assert_eq!(pace.hours_left.0, Hours(0));
-    assert_eq!(pace.expected.0, Percent(92), "the whole of the target is due");
+    assert_eq!(
+        pace.expected.0,
+        Percent(92),
+        "the whole of the target is due"
+    );
     assert_eq!(pace.standing, Standing::Under);
 }
 
@@ -112,7 +116,10 @@ fn zero_hours_is_the_reset_itself() {
     let reset = 10 * WEEK;
     let at = reset - 3 * 24 * 3600;
     let target = reading(&[(Name::Week, reset, 10080)], 30, at)
-        .pace(codex_target(spend_by(0, 100)).configuration(), &TimeZone::UTC)
+        .pace(
+            codex_target(spend_by(0, 100)).configuration(),
+            &TimeZone::UTC,
+        )
         .remove(0);
     let even = reading(&[(Name::Week, reset, 10080)], 30, at)
         .pace(codex_target(Target::Even).configuration(), &TimeZone::UTC)
@@ -158,7 +165,11 @@ fn a_fable_week_is_paced_by_the_target_on_its_own_usage() {
     let memory = codex_target(spend_by(24, 92));
     let reset = 10 * WEEK;
     let at = reset - WEEK + 72 * 3600;
-    let mut value = reading(&[(Name::Week, reset, 10080), (Name::FableWeek, reset, 10080)], 30, at);
+    let mut value = reading(
+        &[(Name::Week, reset, 10080), (Name::FableWeek, reset, 10080)],
+        30,
+        at,
+    );
     value.window_vector[1].used = Used(Percent(60));
     let paces = value.pace(memory.configuration(), &TimeZone::UTC);
     assert_eq!(paces[0].standing, Standing::Under);
@@ -237,9 +248,14 @@ fn a_target_of_more_hours_than_the_week_lasts_is_refused_by_the_held_reading() {
         })
     };
     // No reading is held for Codex, so no Week is known: the target is accepted.
-    memory.configure(target(1000), NOW).expect("no reading held, accepted");
+    memory
+        .configure(target(1000), NOW)
+        .expect("no reading held, accepted");
     memory.remember(reading(
-        &[(Name::Session, 10 * WEEK, 300), (Name::Week, 10 * WEEK, 10080)],
+        &[
+            (Name::Session, 10 * WEEK, 300),
+            (Name::Week, 10 * WEEK, 10080),
+        ],
         10,
         10 * WEEK - 3600,
     ));
@@ -253,8 +269,14 @@ fn a_target_of_more_hours_than_the_week_lasts_is_refused_by_the_held_reading() {
         Err(ConfigureRefused::TargetExceedsWeek(refused)),
         "169 hours exceed the 168-hour week"
     );
-    assert_eq!(memory.configuration(), &before, "a refused target changes nothing");
-    memory.configure(target(168), NOW).expect("the whole week is the most");
+    assert_eq!(
+        memory.configuration(),
+        &before,
+        "a refused target changes nothing"
+    );
+    memory
+        .configure(target(168), NOW)
+        .expect("the whole week is the most");
     // Claude's week is not Codex's reading: with none held for it, accepted.
     memory
         .configure(
@@ -289,7 +311,10 @@ fn hours_before_the_reset_are_a_whole_number_from_none_up() {
             target: spend_by(24, -1),
         }),
     ] {
-        assert!(memory.configure(refused.clone(), NOW).is_err(), "{refused:?}");
+        assert!(
+            memory.configure(refused.clone(), NOW).is_err(),
+            "{refused:?}"
+        );
     }
     assert_eq!(memory.configuration(), Memory::default().configuration());
     for admitted in [spend_by(0, 0), spend_by(24, 92), spend_by(1000, 100)] {

@@ -9,7 +9,7 @@ use energy_nexus_wire::{Framing, Place, PlaceName, SocketPathing};
 use nix::sys::signal::{kill, Signal as Kill};
 use nix::unistd::Pid;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
-use signal_energy_nexus::{Call, Caller, Provider, Input, Output};
+use signal_energy_nexus::{Call, Caller, Input, Output, Provider};
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::process::{Command, Stdio};
@@ -45,10 +45,9 @@ fn write_flow_frame(stream: &mut UnixStream, bytes: &[u8]) {
 /// answered with the receipt for the contract Flow was built with.
 fn greeted(stream: &mut UnixStream) {
     use signal_flow::Contracted;
-    let greeting = rkyv::from_bytes::<signal_flow::Handshake, rkyv::rancor::Error>(
-        &flow_frame(stream),
-    )
-    .unwrap();
+    let greeting =
+        rkyv::from_bytes::<signal_flow::Handshake, rkyv::rancor::Error>(&flow_frame(stream))
+            .unwrap();
     assert_eq!(greeting, signal_flow::Input::greeting());
     let receipt =
         rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Input::receipt(&greeting)).unwrap();
@@ -127,19 +126,19 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
         let _ = subscribed.send(query);
         opening.recv().unwrap();
         let codex_end = signal_flow::TurnEnd {
-            address: signal_flow::Address {
-                aspect: signal_flow::Aspect::Mind,
-                topic: signal_flow::Topic("energyNexus".into()),
-                model: signal_flow::Model::Sol,
+            faculty: signal_flow::Faculty {
+                role: flow_ethos::Role::Code,
+                domain: flow_ethos::OpenEnum::named("energyNexus", ()).unwrap(),
             },
             harness_kind: signal_flow::HarnessKind::Codex,
             flow_id: signal_flow::FlowId("ff3882".into()),
             observed_at: signal_flow::ObservedAt(turn_ended_at),
         };
-        let frame = rkyv::to_bytes::<rkyv::rancor::Error>(
-            &signal_flow::Output::TurnEndsObserved(vec![codex_end]),
-        )
-        .unwrap();
+        let frame =
+            rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Output::TurnEndsObserved(vec![
+                codex_end,
+            ]))
+            .unwrap();
         write_flow_frame(&mut peer, &frame);
         let mut rest = Vec::new();
         let _ = peer.read_to_end(&mut rest);
@@ -150,7 +149,9 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     let translator = Translator {
         place: place.clone(),
         programs: Arc::new(Mutex::new(Programs {
-            codex_program: energy_nexus_translator::CodexProgram(Some(codex.to_str().unwrap().into())),
+            codex_program: energy_nexus_translator::CodexProgram(Some(
+                codex.to_str().unwrap().into(),
+            )),
             ..Programs::default()
         })),
         greeting_wait: energy_nexus_translator::flow::GreetingWait::default(),
@@ -194,7 +195,7 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     match response(&mut changes) {
         Output::Changed(changed) => {
             assert_eq!(changed.provider, Provider::Codex);
-            assert!(changed.reading.at.0.0 > turn_ended_at);
+            assert!(changed.reading.at.0 .0 > turn_ended_at);
         }
         other => panic!("the first reading pushes its level, got {other:?}"),
     }
@@ -204,7 +205,9 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     // memory, with no second read.
     let mut question = UnixStream::connect(place.public()).unwrap();
     question.set_read_timeout(Some(EVENT_WAIT)).unwrap();
-    question.write_frame(&call(Input::Read(Provider::Codex))).unwrap();
+    question
+        .write_frame(&call(Input::Read(Provider::Codex)))
+        .unwrap();
     assert!(matches!(response(&mut question), Output::Read(_)));
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "read\n");
 

@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-translator"
-version = "0.7.3"
+version = "0.8.0"
 edition.workspace=true
 rust-version.workspace=true
 build = "build.rs"
@@ -28,7 +28,8 @@ rkyv.workspace=true
 jiff.workspace=true
 
 [build-dependencies]
-ethos-zero={git="https://github.com/LiGoldragon/ethos-zero",rev="970459d"}
+ethos-zero={git="https://github.com/LiGoldragon/ethos-zero",rev="e6081fccf52a60b8facd8f66b79f733f5e093689"}
 
 [dev-dependencies]
+flow-ethos.workspace=true
 nix={version="0.30",features=["socket","signal"]}

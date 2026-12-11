@@ -50,3 +50,16 @@ println!("MEMORYFIXTURE {} {}", bytes.len(), hex(&bytes));
 let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&programs).unwrap();
 println!("PROGRAMSFIXTURE {} {}", bytes.len(), hex(&bytes));
 ```
+
+## `fixtures/energy-v4-4c3a293.rkyv`, written by `fixtures/writer.rs`
+
+A Memory of format version 4 (envelope `ENXMEMRY`, version 4), 894 bytes, sha256
+19995eca459266b41eff3e75e4617c0195cd90a04523767427d1fc16eb31fe64. Made on 2026-12-10 on the
+remote builder: `git archive 4c3a293` of energy-nexus (0.6.6, the last main on the version 4 layout)
+unpacked into a `mktemp -d` directory, on that revision's own pins (signal-energy-nexus 3ff43e1,
+meta-signal-energy-nexus a4f518f, signal-flow 0.90.0 at 19f2332), `writer.rs` copied to
+`crates/core/examples/writer.rs` there, and `cargo run --example writer -- <directory>/energy.rkyv`;
+the file was copied back and the directory removed. It holds four readings (Claude twice, Codex
+twice, one Codex reset credit), every setting (a threshold, redeem settings, a Codex `SpendBy.{ 48 92 }`
+target, a span, an override, a baseline, a zone) and one reminder, `Codex Low { Mind energyNexus Sol }`,
+whose recipient is signal-flow 0.90.0's `Address`.

@@ -11,7 +11,7 @@ use energy_nexus_wire::{Framing, Place, PlaceName, PlacedSocket, PlacesSocket, S
 use nix::sys::signal::{kill, Signal as Kill};
 use nix::unistd::Pid;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
-use signal_energy_nexus::{Call, Caller, Percent, Provider, Input, Output};
+use signal_energy_nexus::{Call, Caller, Input, Output, Percent, Provider};
 use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
@@ -48,10 +48,9 @@ fn write_flow_frame(stream: &mut UnixStream, bytes: &[u8]) {
 /// answered with the receipt for the contract Flow was built with.
 fn greeted(stream: &mut UnixStream) {
     use signal_flow::Contracted;
-    let greeting = rkyv::from_bytes::<signal_flow::Handshake, rkyv::rancor::Error>(
-        &flow_frame(stream),
-    )
-    .unwrap();
+    let greeting =
+        rkyv::from_bytes::<signal_flow::Handshake, rkyv::rancor::Error>(&flow_frame(stream))
+            .unwrap();
     assert_eq!(greeting, signal_flow::Input::greeting());
     let receipt =
         rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Input::receipt(&greeting)).unwrap();
@@ -134,10 +133,9 @@ fn accepted(listener: &UnixListener) -> (UnixStream, signal_flow::Input) {
 /// The opening Flow sends: the last turn end, on Codex, at `at`.
 fn opening(at: i64) -> Vec<u8> {
     let end = signal_flow::TurnEnd {
-        address: signal_flow::Address {
-            aspect: signal_flow::Aspect::Mind,
-            topic: signal_flow::Topic("energyNexus".into()),
-            model: signal_flow::Model::Sol,
+        faculty: signal_flow::Faculty {
+            role: flow_ethos::Role::Code,
+            domain: flow_ethos::OpenEnum::named("energyNexus", ()).unwrap(),
         },
         harness_kind: signal_flow::HarnessKind::Codex,
         flow_id: signal_flow::FlowId("ff3882".into()),
@@ -172,7 +170,9 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
     let translator = Translator {
         place: place.clone(),
         programs: Arc::new(Mutex::new(Programs {
-            codex_program: energy_nexus_translator::CodexProgram(Some(codex.to_str().unwrap().into())),
+            codex_program: energy_nexus_translator::CodexProgram(Some(
+                codex.to_str().unwrap().into(),
+            )),
             ..Programs::default()
         })),
         greeting_wait: energy_nexus_translator::flow::GreetingWait::default(),
@@ -212,7 +212,10 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
         Output::Changed(changed) => changed.reading,
         other => panic!("the first reading pushes its level, got {other:?}"),
     };
-    assert_eq!(read_first.window_vector[0].used, signal_energy_nexus::Used(Percent(8)));
+    assert_eq!(
+        read_first.window_vector[0].used,
+        signal_energy_nexus::Used(Percent(8))
+    );
     assert_eq!(reads(&log), 1);
 
     // Flow goes: it closes the subscription and removes its socket.
@@ -242,7 +245,10 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
     match response(&mut changes) {
         Output::Changed(changed) => {
             assert_eq!(changed.provider, Provider::Codex);
-            assert_eq!(changed.reading.window_vector[0].used, signal_energy_nexus::Used(Percent(97)));
+            assert_eq!(
+                changed.reading.window_vector[0].used,
+                signal_energy_nexus::Used(Percent(97))
+            );
         }
         other => panic!("the reopening reads the stale provider, got {other:?}"),
     }

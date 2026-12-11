@@ -29,9 +29,13 @@ fn every_live_copy_is_read_whole_and_written_back() {
         let admission = Memory::load(&path).expect("the copy opens");
         let (memory, how) = match admission {
             Admission::Admitted(memory) => (memory, "admitted as it is".to_string()),
-            Admission::Upgraded(earlier, upgrade) => {
-                (upgrade.memory, format!("upgraded from {earlier}, {} uncarried", upgrade.uncarried.len()))
-            }
+            Admission::Upgraded(earlier, upgrade) => (
+                upgrade.memory,
+                format!(
+                    "upgraded from {earlier}, {} uncarried",
+                    upgrade.uncarried.len()
+                ),
+            ),
             Admission::Absent => panic!("the copy is absent"),
         };
         memory.configuration().validate().expect("its rules hold");
@@ -42,10 +46,17 @@ fn every_live_copy_is_read_whole_and_written_back() {
             archive.extend_from_slice(&original[20..]);
             let old = rkyv::from_bytes::<version2::Memory, rkyv::rancor::Error>(&archive)
                 .expect("the copy reads in the version 2 layout");
-            assert_eq!(Upgrade::<Memory>::from(old.clone()).memory, memory, "carried whole");
+            assert_eq!(
+                Upgrade::<Memory>::from(old.clone()).memory,
+                memory,
+                "carried whole"
+            );
             assert_eq!(memory.history(), old.history.as_slice());
             assert_eq!(memory.latest_vector, old.latest);
-            assert_eq!(memory.configuration().targets.0.len(), old.configuration.targets.len());
+            assert_eq!(
+                memory.configuration().targets.0.len(),
+                old.configuration.targets.len()
+            );
             println!(
                 "  version 2: {} readings, {} targets ({:?}), {} window targets, dropped by the version 4 upgrade; schedule empty, baseline 100, zone the system's",
                 old.history.len(),
@@ -66,13 +77,19 @@ fn every_live_copy_is_read_whole_and_written_back() {
             assert_eq!(carried.memory, memory, "carried whole");
             assert_eq!(memory.history(), old.history.as_slice());
             assert_eq!(memory.latest_vector, old.latest);
-            assert_eq!(memory.configuration().schedule.0, old.configuration.schedule);
+            assert_eq!(
+                memory.configuration().schedule.0,
+                old.configuration.schedule
+            );
             println!("  version 3 targets before:");
             for target in &old.configuration.targets {
                 println!("    {:?} {:?}", target.provider, target.target);
             }
             for target in &old.configuration.window_targets {
-                println!("    {:?} {:?} {:?}", target.provider, target.name, target.target);
+                println!(
+                    "    {:?} {:?} {:?}",
+                    target.provider, target.name, target.target
+                );
             }
             println!("  version 4 targets after (a target is the provider's, governing Week and FableWeek):");
             for target in &memory.configuration().targets.0 {
@@ -81,25 +98,35 @@ fn every_live_copy_is_read_whole_and_written_back() {
             for held in &carried.uncarried {
                 println!("    logged: energy-nexus: {held}");
             }
-            for provider in [signal_energy_nexus::Provider::Claude, signal_energy_nexus::Provider::Codex] {
+            for provider in [
+                signal_energy_nexus::Provider::Claude,
+                signal_energy_nexus::Provider::Codex,
+            ] {
                 if let Some(latest) = memory.latest(&provider) {
                     for window in &latest.reading.window_vector {
                         println!(
                             "    latest {:?} {:?}: resets {}, {} minutes",
-                            provider, window.name, window.resets.0.0, window.duration.0.0
+                            provider, window.name, window.resets.0 .0, window.duration.0 .0
                         );
                     }
                 }
             }
         }
         let mut latest = 0;
-        for provider in [signal_energy_nexus::Provider::Claude, signal_energy_nexus::Provider::Codex] {
+        for provider in [
+            signal_energy_nexus::Provider::Claude,
+            signal_energy_nexus::Provider::Codex,
+        ] {
             if let Some(record) = memory.latest(&provider) {
                 assert_eq!(record.provider, provider);
                 latest += 1;
             }
         }
-        let windows: usize = memory.history().iter().map(|reading| reading.window_vector.len()).sum();
+        let windows: usize = memory
+            .history()
+            .iter()
+            .map(|reading| reading.window_vector.len())
+            .sum();
         println!(
             "{}: {} bytes, {how}; {latest} latest, {} readings ({windows} windows), {} thresholds, {} reminders, {} targets",
             host.file_name().to_string_lossy(),
@@ -117,11 +144,21 @@ fn every_live_copy_is_read_whole_and_written_back() {
             other => panic!("the written file is current, got {other:?}"),
         }
         if std::fs::read(&path).unwrap() == original {
-            assert_eq!(rewritten, original, "a current file is written back identical");
+            assert_eq!(
+                rewritten, original,
+                "a current file is written back identical"
+            );
             println!("  written back byte-identical");
         } else {
-            assert_eq!(rewritten, std::fs::read(&path).unwrap(), "the upgrade on open wrote what save writes");
-            println!("  upgraded on open; written back as the upgrade wrote it, {} bytes", rewritten.len());
+            assert_eq!(
+                rewritten,
+                std::fs::read(&path).unwrap(),
+                "the upgrade on open wrote what save writes"
+            );
+            println!(
+                "  upgraded on open; written back as the upgrade wrote it, {} bytes",
+                rewritten.len()
+            );
         }
     }
     let _ = std::fs::remove_dir_all(&scratch);

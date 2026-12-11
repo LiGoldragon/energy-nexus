@@ -7,15 +7,18 @@ edition = "2021"
 rust-version = "1.89"
 
 [workspace.dependencies]
-signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "3ff43e10a3b60827748c3b66b90d8f0b717a24e2", default-features = false }
-meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "a4f518fd19215ecd34ff377730eae04255980880", default-features = false }
-# Flow 0.97.1 to 0.97.3, at main: the in-tree contract the Flow Nexus speaks
-# (signal-flow 0.90.0), and the Signal, Datom Codec and Protos it is built on,
-# written by the rev strings Flow writes, so one of each stands in the graph.
-signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "19f23325c3f6a9a9d85af228b47d2563b073f38f", default-features = false }
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "da0352941e31ec1f6551332ec2fc4504790ae627", default-features = false }
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f" }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb" }
+signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "5ab42b288d28db749c1889f9605e3189b6e51247", default-features = false }
+meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "0856e4df9cf0df7c4355dd4b639d35c02b0e86ef", default-features = false }
+# Flow's train (Flow 0.99.0): the in-tree contract the Flow Nexus speaks
+# (signal-flow 0.93.0), whose recipients are faculties, and the Signal, Datom
+# Codec and Protos it is built on, written by the full rev strings Flow
+# writes, so one of each stands in the graph. flow-ethos is the Role and
+# Domain a test builds a faculty from.
+signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd", default-features = false }
+flow-ethos = { git = "https://github.com/LiGoldragon/flow", rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd", default-features = false }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c" }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3" }
 # The owner's time zone: the system's, or a configured IANA name read from the
 # bundled database, so a name resolves alike on every host and in every build.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }

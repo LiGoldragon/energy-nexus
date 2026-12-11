@@ -191,18 +191,20 @@ fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_served() {
         report.contains("energy-nexus: target Codex SpendBy.{ 1762450320 100 } stated an instant"),
         "the target at an instant is logged with how it was carried"
     );
-    assert!(report.contains("carried as Even: the Week window of the latest reading does not hold that instant"));
+    assert!(report.contains(
+        "carried as Even: the Week window of the latest reading does not hold that instant"
+    ));
     assert!(
         report.contains("energy-nexus: window target Claude FableWeek dropped: a target is the provider's, for its Week and FableWeek windows; it was Even"),
         "a stored window target is dropped with a log line"
     );
     let bytes = std::fs::read(shared.place.memory()).unwrap();
     assert_eq!(&bytes[..8], b"ENXMEMRY");
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 4);
+    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 5);
     match Memory::load(&shared.place.memory()).unwrap() {
         Admission::Admitted(memory) => {
             assert_eq!(memory.history().len(), 3);
-            assert_eq!(memory.configuration().redeem_expiring.0.0, 720);
+            assert_eq!(memory.configuration().redeem_expiring.0 .0, 720);
             assert!(memory.configuration().reminder_vector.is_empty());
         }
         other => panic!("the upgraded memory is current, got {other:?}"),

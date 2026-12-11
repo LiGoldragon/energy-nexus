@@ -36,7 +36,10 @@ fn read(client: &Translator, provider: Provider) -> Result<signal_energy_nexus::
 fn when(read: &signal_energy_nexus::Read_Data) {
     let zone = jiff::tz::TimeZone::system();
     let local = |seconds: i64| match jiff::Timestamp::from_second(seconds) {
-        Ok(instant) => instant.to_zoned(zone.clone()).strftime("%Y-%m-%d %H:%M %Z").to_string(),
+        Ok(instant) => instant
+            .to_zoned(zone.clone())
+            .strftime("%Y-%m-%d %H:%M %Z")
+            .to_string(),
         Err(_) => format!("instant {seconds}"),
     };
     let at = read.reading.at.0 .0;
@@ -48,7 +51,11 @@ fn when(read: &signal_energy_nexus::Read_Data) {
     };
     match &read.turn_end_subscription {
         TurnEndSubscription::Held => {
-            println!("{:?} read at {}, {age} ago.", read.reading.provider, local(at))
+            println!(
+                "{:?} read at {}, {age} ago.",
+                read.reading.provider,
+                local(at)
+            )
         }
         TurnEndSubscription::Mismatched(mismatch) => println!(
             "{:?} STALE: read at {}, {age} ago. Flow has refused Energy's turn-end subscription \
@@ -72,11 +79,14 @@ fn show(read: signal_energy_nexus::Read_Data) {
             .iter()
             .find(|window| window.name == pace.name);
         let period = window
-            .map(|window| format!("{} days", window.duration.0.0 as f64 / 1_440.0))
+            .map(|window| format!("{} days", window.duration.0 .0 as f64 / 1_440.0))
             .unwrap_or_else(|| "the current period".into());
         let target = match pace.target {
             Target::Even => "evenly".into(),
-            Target::SpendBy(spend) => format!("{}% by {} hours before the window resets", spend.percent.0, spend.hours.0),
+            Target::SpendBy(spend) => format!(
+                "{}% by {} hours before the window resets",
+                spend.percent.0, spend.hours.0
+            ),
         };
         // A Session spent out is a fault in the pace of work.
         let standing = match pace.standing {

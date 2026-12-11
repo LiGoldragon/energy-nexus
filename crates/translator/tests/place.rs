@@ -163,8 +163,7 @@ fn a_translator_whose_place_is_absent_does_not_start_or_make_it() {
 /// The translator memory energy-nexus e5722529, the proof of concept,
 /// wrote: its three configured paths, a bare rkyv archive (provenance in
 /// crates/core/tests/old_archive_provenance.md).
-const PROOF_OF_CONCEPT_MEMORY: &[u8] =
-    include_bytes!("fixtures/energy-translator-e5722529.rkyv");
+const PROOF_OF_CONCEPT_MEMORY: &[u8] = include_bytes!("fixtures/energy-translator-e5722529.rkyv");
 
 #[test]
 fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_configured() {
@@ -187,7 +186,9 @@ fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_configured()
                 "/nix/store/1q41fx3vb1hqzdgkr0nk5b0pc4jvyhl1-codex-0.166.0/bin/codex".into()
             )),
             flow_program: FlowProgram(Some("/home/li/.local/bin/flow-0.51".into())),
-            claude_credentials: ClaudeCredentials(Some("/home/li/.claude/.credentials.json".into())),
+            claude_credentials: ClaudeCredentials(Some(
+                "/home/li/.claude/.credentials.json".into()
+            )),
         }
     );
     // A program configured, as energy-nexus-meta sends it (activation-places.md
@@ -234,7 +235,9 @@ fn a_configured_greeting_wait_is_taken_at_start_and_a_bad_one_keeps_the_translat
         .unwrap();
     let running = Running::started(child);
     let mut message = [0_u8; 64];
-    let length = notify.recv(&mut message).expect("readiness with a configured wait");
+    let length = notify
+        .recv(&mut message)
+        .expect("readiness with a configured wait");
     assert_eq!(&message[..length], b"READY=1");
     assert!(running.stop().success());
     // Zero and anything that is not whole seconds are refused before any
@@ -249,7 +252,11 @@ fn a_configured_greeting_wait_is_taken_at_start_and_a_bad_one_keeps_the_translat
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(stderr.contains("greeting wait"), "{refused:?}: {stderr}");
         for socket in shared.own() {
-            assert!(!socket.exists(), "{refused:?}: {} was placed", socket.display());
+            assert!(
+                !socket.exists(),
+                "{refused:?}: {} was placed",
+                socket.display()
+            );
         }
     }
 }

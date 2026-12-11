@@ -27,15 +27,29 @@ fn every_live_copy_is_read_whole_and_written_back() {
         std::fs::write(&path, &original).unwrap();
         let (programs, how) = match Programs::load(&path).expect("the copy opens") {
             Admission::Admitted(programs) => (programs, "admitted as it is".to_string()),
-            Admission::Upgraded(earlier, upgrade) => (upgrade.memory, format!("upgraded from {earlier}")),
+            Admission::Upgraded(earlier, upgrade) => {
+                (upgrade.memory, format!("upgraded from {earlier}"))
+            }
             Admission::Absent => panic!("the copy is absent"),
         };
         println!(
             "{name}: {} bytes, {how}; codex program {}, flow program {}, claude credentials {}",
             original.len(),
-            if programs.codex_program.0.is_some() { "set" } else { "unset" },
-            if programs.flow_program.0.is_some() { "set" } else { "unset" },
-            if programs.claude_credentials.0.is_some() { "set" } else { "unset" },
+            if programs.codex_program.0.is_some() {
+                "set"
+            } else {
+                "unset"
+            },
+            if programs.flow_program.0.is_some() {
+                "set"
+            } else {
+                "unset"
+            },
+            if programs.claude_credentials.0.is_some() {
+                "set"
+            } else {
+                "unset"
+            },
         );
         let written = scratch.path().join("written.rkyv");
         programs.save(&written).expect("written back");
@@ -45,11 +59,17 @@ fn every_live_copy_is_read_whole_and_written_back() {
             other => panic!("the written file is current, got {other:?}"),
         }
         if std::fs::read(&path).unwrap() == original {
-            assert_eq!(rewritten, original, "a current file is written back identical");
+            assert_eq!(
+                rewritten, original,
+                "a current file is written back identical"
+            );
             println!("  written back byte-identical");
         } else {
             assert_eq!(rewritten, std::fs::read(&path).unwrap());
-            println!("  upgraded on open; written back as the upgrade wrote it, {} bytes", rewritten.len());
+            println!(
+                "  upgraded on open; written back as the upgrade wrote it, {} bytes",
+                rewritten.len()
+            );
         }
     }
 }

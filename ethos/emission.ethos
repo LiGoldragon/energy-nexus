@@ -1,5 +1,5 @@
 Emission
-[ signal_energy_nexus:[ Reading ResetId Recipient Level Provider Reset ] ] ; imports the Energy vocabulary
+[ :signal_energy_nexus:[ Reading ResetId Recipient Level Provider Reset ] ] ; imports the Energy vocabulary
 [ CodexRateLimits                                          ; one external call per emission, the n-th outcome its own
   CodexConsumeReset
   ClaudeUsage

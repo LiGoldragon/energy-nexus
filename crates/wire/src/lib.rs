@@ -178,7 +178,10 @@ impl PlacesSocket for PlacedSocket {
         let unplaced = || {
             std::io::Error::new(
                 std::io::ErrorKind::InvalidInput,
-                format!("socket path {} names no file in a directory", name.display()),
+                format!(
+                    "socket path {} names no file in a directory",
+                    name.display()
+                ),
             )
         };
         let directory = name.parent().ok_or_else(unplaced)?;
@@ -332,12 +335,18 @@ mod tests {
     #[test]
     fn energy_files_in_a_shared_place_carry_energy_names() {
         let place = place(std::path::Path::new("/place"));
-        assert_eq!(place.memory(), std::path::Path::new("/place/state/energy.rkyv"));
+        assert_eq!(
+            place.memory(),
+            std::path::Path::new("/place/state/energy.rkyv")
+        );
         assert_eq!(
             place.translator_memory(),
             std::path::Path::new("/place/state/energy-translator.rkyv")
         );
-        assert_eq!(place.public(), std::path::Path::new("/place/runtime/energy.sock"));
+        assert_eq!(
+            place.public(),
+            std::path::Path::new("/place/runtime/energy.sock")
+        );
     }
 
     #[test]
@@ -364,8 +373,13 @@ mod tests {
     fn stale(path: &std::path::Path) {
         use nix::sys::socket::{bind, socket, AddressFamily, SockFlag, SockType, UnixAddr};
         use std::os::fd::AsRawFd;
-        let descriptor =
-            socket(AddressFamily::Unix, SockType::Stream, SockFlag::SOCK_CLOEXEC, None).unwrap();
+        let descriptor = socket(
+            AddressFamily::Unix,
+            SockType::Stream,
+            SockFlag::SOCK_CLOEXEC,
+            None,
+        )
+        .unwrap();
         bind(descriptor.as_raw_fd(), &UnixAddr::new(path).unwrap()).unwrap();
     }
 
@@ -387,7 +401,9 @@ mod tests {
         let placed = PlacedSocket::at(&name).unwrap();
         assert_eq!(
             placed.temporary(),
-            runtime.path().join(format!(".energy.sock.{}", std::process::id()))
+            runtime
+                .path()
+                .join(format!(".energy.sock.{}", std::process::id()))
         );
         let _listener = placed.claim().unwrap();
         let metadata = std::fs::symlink_metadata(&name).unwrap();

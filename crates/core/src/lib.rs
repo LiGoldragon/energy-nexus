@@ -16,7 +16,7 @@ use meta_signal_energy_nexus::{ConfigureRefused, ProviderTarget, Set};
 use signal_energy_nexus::{
     Baseline, Expected, Hours, HoursLeft, Instant, Left, Level, Minutes, Name, Pace, PerUsefulHour,
     Percent, Provider, Reading, Recipient, Reminder, Reset, ResetStatus, Standing, Target,
-    Threshold, UsefulLeft, Used,
+    Threshold, Used, UsefulLeft,
 };
 
 impl Default for Configuration {
@@ -105,14 +105,14 @@ impl Validating for Configuration {
     /// The rules `Memory::configure` enforces, kept by every memory read or
     /// written.
     fn validate(&self) -> Result<(), String> {
-        if self.redeem_expiring.0.0 <= 0 {
+        if self.redeem_expiring.0 .0 <= 0 {
             return Err("minutes must be positive".into());
         }
-        if !(0..=100).contains(&self.redeem_used_at_least.0.0) {
+        if !(0..=100).contains(&self.redeem_used_at_least.0 .0) {
             return Err("percent must be between 0 and 100".into());
         }
         for threshold in &self.threshold_vector {
-            if threshold.level == Level::Out || !(0..=100).contains(&threshold.left.0.0) {
+            if threshold.level == Level::Out || !(0..=100).contains(&threshold.left.0 .0) {
                 return Err(
                     "Out follows provider allowance; threshold percent must be between 0 and 100"
                         .into(),
@@ -144,22 +144,27 @@ impl OwnerZone for Configuration {
     /// (`Validating`), and the zone database is bundled.
     fn owner_zone(&self) -> jiff::tz::TimeZone {
         match &self.time_zone_option {
-            Some(zone) => jiff::tz::TimeZone::get(&zone.0).unwrap_or_else(|_| jiff::tz::TimeZone::system()),
+            Some(zone) => {
+                jiff::tz::TimeZone::get(&zone.0).unwrap_or_else(|_| jiff::tz::TimeZone::system())
+            }
             None => jiff::tz::TimeZone::system(),
         }
     }
 }
 
-/// The daemon's Memory, `energy.rkyv`, under its envelope. Version 4 holds a
-/// `SpendBy` target as the hours before the window resets, recurring with
-/// every reset; version 3 held it as an instant. Versions 3, 2 and 1 and the
-/// archive written before the envelope are upgraded on open.
+/// The daemon's Memory, `energy.rkyv`, under its envelope. Version 5 holds a
+/// reminder's recipient as Flow's `Faculty`; version 4 held it as the
+/// three-field address, which names no faculty, so a reminder of version 4 is
+/// not carried. Version 4 also held a `SpendBy` target as the hours before
+/// the window resets, recurring with every reset; version 3 held it as an
+/// instant. Versions 4, 3, 2 and 1 and the archive written before the
+/// envelope are upgraded on open.
 impl Persisted for Memory {
     const ENVELOPE: Envelope = Envelope {
         magic: *b"ENXMEMRY",
-        version: 4,
+        version: 5,
     };
-    const EARLIER_VERSIONS: &'static [u32] = &[1, 2, 3];
+    const EARLIER_VERSIONS: &'static [u32] = &[1, 2, 3, 4];
     type Uncarried = NotCarried;
     fn from_archive(archive: &[u8]) -> Result<Self, String> {
         rkyv::from_bytes::<Self, rkyv::rancor::Error>(archive).map_err(|error| error.to_string())
@@ -183,6 +188,11 @@ impl Persisted for Memory {
             }
             Earlier::Version(3) => {
                 rkyv::from_bytes::<version3::Memory, rkyv::rancor::Error>(archive)
+                    .map(Upgrade::from)
+                    .map_err(|error| error.to_string())
+            }
+            Earlier::Version(4) => {
+                rkyv::from_bytes::<version4::Memory, rkyv::rancor::Error>(archive)
                     .map(Upgrade::from)
                     .map_err(|error| error.to_string())
             }
@@ -250,14 +260,69 @@ pub mod earlier {
     }
 }
 
+/// A reminder as format versions 1 to 4 stored it, frozen: its recipient is
+/// the three-field address of signal-flow 0.90.0, `{ Aspect Topic Model }`,
+/// as it archived then. A recipient is now Flow's `Faculty`, `{ Role Domain }`;
+/// no address maps to one, so a reminder of these formats is not carried
+/// (`UnmappedReminder::Addressed`).
+pub mod addressed {
+    use signal_energy_nexus::{Level, Provider};
+
+    #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+    pub struct Reminder {
+        pub provider: Provider,
+        pub level: Level,
+        pub recipient: Recipient,
+    }
+    #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+    pub struct Recipient(pub Address);
+    #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+    pub struct Address {
+        pub aspect: Aspect,
+        pub topic: Topic,
+        pub model: Model,
+    }
+    #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+    pub struct Topic(pub String);
+    #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+    pub enum Aspect {
+        Psyche,
+        Mind,
+        Field,
+    }
+    #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+    pub enum Model {
+        Fable,
+        Opus,
+        Sonnet,
+        Haiku,
+        Astra,
+        Sol,
+        Luna,
+        Terra,
+    }
+    /// The reminder in the text form it was configured with:
+    /// `Codex Low { Mind energyNexus Sol }`.
+    impl std::fmt::Display for Reminder {
+        fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            let address = &self.recipient.0;
+            write!(
+                formatter,
+                "{:?} {:?} {{ {:?} {} {:?} }}",
+                self.provider, self.level, address.aspect, address.topic.0, address.model
+            )
+        }
+    }
+}
+
 /// The layout the daemon wrote before its Memory had an envelope, up to
 /// energy-nexus e5722529, which the proof of concept runs: the version 1
 /// layout but for a reminder's recipient, whose Flow address named a Layer
-/// (signal-flow 74f4dae). Flow now addresses a flow by its Model, and which
-/// model serves a layer is Flow's configuration, not Energy's; so a reminder
-/// is not carried. It is answered, for the signals that repopulate it with a
-/// model: `Configure.Reminder`. Its polling interval is dropped: Energy reads
-/// on events.
+/// (signal-flow 74f4dae). Flow now names a flow by its faculty, and which
+/// faculty serves a layer is Flow's configuration, not Energy's; so a
+/// reminder is not carried. It is answered, for the signals that repopulate it
+/// with a faculty: `Configure.Reminder`. Its polling interval is dropped:
+/// Energy reads on events.
 pub mod unversioned {
     use super::earlier::{ProviderTarget, WindowTarget};
     use signal_energy_nexus::{Level, Minutes, Percent, Provider, Reading, Threshold};
@@ -339,7 +404,9 @@ pub mod unversioned {
             let mut uncarried: Vec<super::NotCarried> = configuration
                 .reminders
                 .into_iter()
-                .map(super::NotCarried::Reminder)
+                .map(|reminder| {
+                    super::NotCarried::Reminder(super::UnmappedReminder::Layered(reminder))
+                })
                 .collect();
             uncarried.append(&mut upgrade.uncarried);
             Self {
@@ -353,8 +420,9 @@ pub mod unversioned {
 /// the version 2 layout and a polling interval. The interval is dropped on
 /// upgrade, since Energy reads on events; everything else is carried.
 pub mod version1 {
+    use super::addressed::Reminder;
     use super::earlier::{ProviderTarget, WindowTarget};
-    use signal_energy_nexus::{Minutes, Percent, Reading, Reminder, Threshold};
+    use signal_energy_nexus::{Minutes, Percent, Reading, Threshold};
 
     #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Debug)]
     pub struct Memory {
@@ -393,12 +461,13 @@ pub mod version1 {
 /// The layout of format version 2, written by energy-nexus 0.3.0 to the
 /// generated Memory of `ethos-565bc8` before the schedule (5b519a9): no
 /// schedule, no zone, and a `SpendBy` of an instant alone. Everything is
-/// carried into version 3, then version 4; the schedule begins empty, with no
+/// carried into version 3, then version 5; the schedule begins empty, with no
 /// override, every hour counts at the default baseline, 100, the zone is the
 /// system's, and an earlier `SpendBy` spends the whole window.
 pub mod version2 {
+    use super::addressed::Reminder;
     use super::earlier::{ProviderTarget, WindowTarget};
-    use signal_energy_nexus::{Baseline, Minutes, Percent, Reading, Reminder, Threshold};
+    use signal_energy_nexus::{Baseline, Minutes, Percent, Reading, Threshold};
 
     #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
     pub struct Memory {
@@ -448,13 +517,14 @@ pub mod version2 {
 }
 /// The layout of format version 3, written by energy-nexus 0.4.0: the
 /// schedule and the zone, and a `SpendBy` of an instant and a percent. A
-/// target at an instant has no place in version 4, which states it as the
+/// target at an instant has no place in version 5, which states it as the
 /// hours before the window resets; see `Upgrade::from`.
 pub mod version3 {
+    use super::addressed::Reminder;
     use super::{Carry, InstantTarget, NotCarried};
     use signal_energy_nexus::{
-        Baseline, Hours, Instant, Minutes, Name, Override, Percent, Provider, Reading, Reminder,
-        Span, SpendBy_Data, Threshold, TimeZone,
+        Baseline, Hours, Instant, Minutes, Name, Override, Percent, Provider, Reading, Span,
+        SpendBy_Data, Threshold, TimeZone,
     };
 
     #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
@@ -538,8 +608,8 @@ pub mod version3 {
         let how = carry(latest, provider, &spend);
         let carried = match &how {
             Carry::Hours { hours, .. } => signal_energy_nexus::Target::SpendBy(SpendBy_Data {
-                hours: hours.clone(),
-                percent: spend.percent.clone(),
+                hours: *hours,
+                percent: spend.percent,
             }),
             Carry::NoReading | Carry::NoWindow => signal_energy_nexus::Target::Even,
         };
@@ -551,16 +621,22 @@ pub mod version3 {
         }));
         carried
     }
-    /// Every reading, level, threshold, reminder, schedule and setting is
-    /// carried as it was. A provider target at an instant is carried as the
-    /// hours before the reset of the Week window the latest reading for its
-    /// provider holds, else as `Even`; each is listed as not carried as it
-    /// stood. A window target has no place in version 4, where a target is the
-    /// provider's, for its Week and FableWeek windows: it is dropped and listed.
+    /// Every reading, level, threshold, schedule and setting is carried as it
+    /// was. A reminder is not carried: its recipient is an address, which
+    /// names no faculty; each is listed first, as it stood. A provider target
+    /// at an instant is carried as the hours before the reset of the Week
+    /// window the latest reading for its provider holds, else as `Even`; each
+    /// is listed as not carried as it stood. A window target has no place in
+    /// version 5, where a target is the provider's, for its Week and
+    /// FableWeek windows: it is dropped and listed.
     impl From<Memory> for super::Upgrade<super::Memory> {
         fn from(old: Memory) -> Self {
-            let mut uncarried = Vec::new();
             let configuration = old.configuration;
+            let mut uncarried: Vec<NotCarried> = configuration
+                .reminders
+                .into_iter()
+                .map(|reminder| NotCarried::Reminder(super::UnmappedReminder::Addressed(reminder)))
+                .collect();
             let targets = configuration
                 .targets
                 .into_iter()
@@ -585,7 +661,7 @@ pub mod version3 {
                 history: super::History(old.history),
                 configuration: super::Configuration {
                     threshold_vector: configuration.thresholds,
-                    reminder_vector: configuration.reminders,
+                    reminder_vector: Vec::new(),
                     redeem_expiring: super::RedeemExpiring(configuration.redeem_expiring),
                     redeem_used_at_least: super::RedeemUsedAtLeast(
                         configuration.redeem_used_at_least,
@@ -601,17 +677,95 @@ pub mod version3 {
         }
     }
 }
+/// The layout of format version 4, written by energy-nexus 0.5.0 to 0.6.6,
+/// frozen as it archived then: this layout but for a reminder, whose
+/// recipient is the three-field address (`addressed::Reminder`). Everything
+/// else is carried equal; every reminder is not carried and is listed, since
+/// no address names a faculty.
+pub mod version4 {
+    use super::addressed::Reminder;
+    use super::{History, RedeemExpiring, RedeemUsedAtLeast, Schedule, Targets};
+    use signal_energy_nexus::{Baseline, Override, Threshold, TimeZone};
+
+    #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+    pub struct Memory {
+        pub latest_vector: Vec<super::Latest>,
+        pub history: History,
+        pub configuration: Configuration,
+    }
+    #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq)]
+    pub struct Configuration {
+        pub threshold_vector: Vec<Threshold>,
+        pub reminder_vector: Vec<Reminder>,
+        pub redeem_expiring: RedeemExpiring,
+        pub redeem_used_at_least: RedeemUsedAtLeast,
+        pub targets: Targets,
+        pub schedule: Schedule,
+        pub override_vector: Vec<Override>,
+        pub baseline: Baseline,
+        pub time_zone_option: Option<TimeZone>,
+    }
+    impl From<Memory> for super::Upgrade<super::Memory> {
+        /// Every reading, level and setting is carried equal; every reminder
+        /// is listed, in the order stored, as not carried.
+        fn from(old: Memory) -> Self {
+            let configuration = old.configuration;
+            let uncarried = configuration
+                .reminder_vector
+                .into_iter()
+                .map(|reminder| {
+                    super::NotCarried::Reminder(super::UnmappedReminder::Addressed(reminder))
+                })
+                .collect();
+            let memory = super::Memory {
+                latest_vector: old.latest_vector,
+                history: old.history,
+                configuration: super::Configuration {
+                    threshold_vector: configuration.threshold_vector,
+                    reminder_vector: Vec::new(),
+                    redeem_expiring: configuration.redeem_expiring,
+                    redeem_used_at_least: configuration.redeem_used_at_least,
+                    targets: configuration.targets,
+                    schedule: configuration.schedule,
+                    override_vector: configuration.override_vector,
+                    baseline: configuration.baseline,
+                    time_zone_option: configuration.time_zone_option,
+                },
+            };
+            Self { memory, uncarried }
+        }
+    }
+}
+
+/// A reminder an earlier archive held, which this layout does not carry: its
+/// recipient names no Flow faculty.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum UnmappedReminder {
+    /// Its recipient named a layer (the archive before the envelope).
+    Layered(unversioned::Reminder),
+    /// Its recipient was the three-field address (formats 1 to 4).
+    Addressed(addressed::Reminder),
+}
+impl std::fmt::Display for UnmappedReminder {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Layered(reminder) => reminder.fmt(formatter),
+            Self::Addressed(reminder) => reminder.fmt(formatter),
+        }
+    }
+}
 
 /// What an earlier archive held that this layout has no place for.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum NotCarried {
-    /// A reminder whose recipient named a layer (format before version 1's
-    /// models).
-    Reminder(unversioned::Reminder),
+    /// A reminder, whose recipient is no Flow faculty: a layer, or the
+    /// three-field address. It is set again with a faculty:
+    /// `Configure.Reminder`.
+    Reminder(UnmappedReminder),
     /// A target at an instant, carried as the hours before a reset or as
     /// `Even`.
     Instant(InstantTarget),
-    /// A window target, which version 4 has no place for: a target is the
+    /// A window target, which version 5 has no place for: a target is the
     /// provider's, for its Week and FableWeek windows. It is dropped.
     WindowTarget(version3::WindowTarget),
 }
@@ -629,7 +783,11 @@ impl std::fmt::Display for NotCarried {
                 match &target.target {
                     version3::Target::Even => write!(formatter, "Even"),
                     version3::Target::SpendBy(spend) => {
-                        write!(formatter, "SpendBy.{{ {} {} }}", spend.instant.0, spend.percent.0)
+                        write!(
+                            formatter,
+                            "SpendBy.{{ {} {} }}",
+                            spend.instant.0, spend.percent.0
+                        )
                     }
                 }
             }
@@ -708,8 +866,8 @@ impl Pacing for Reading {
                         .unwrap_or(Target::Even),
                     Name::Session => Target::Even,
                 };
-                let used = window.used.0.0.clamp(0, 100);
-                let start = window.resets.0.0 - window.duration.0.0 * 60;
+                let used = window.used.0 .0.clamp(0, 100);
+                let start = window.resets.0 .0 - window.duration.0 .0 * 60;
                 // The instant the target ends at and how much of the window
                 // it spends by then: the whole window by its reset, or a
                 // percent of it by so many hours before this window's reset,
@@ -718,17 +876,17 @@ impl Pacing for Reading {
                 // as Even.
                 let (deadline, goal, target) = match target {
                     Target::SpendBy(spend)
-                        if (0..=window.duration.0.0 * 60 / 3_600).contains(&spend.hours.0) =>
+                        if (0..=window.duration.0 .0 * 60 / 3_600).contains(&spend.hours.0) =>
                     {
                         (
-                            window.resets.0.0 - spend.hours.0 * 3_600,
+                            window.resets.0 .0 - spend.hours.0 * 3_600,
                             spend.percent.0.clamp(0, 100),
                             Target::SpendBy(spend),
                         )
                     }
-                    Target::SpendBy(_) | Target::Even => (window.resets.0.0, 100, Target::Even),
+                    Target::SpendBy(_) | Target::Even => (window.resets.0 .0, 100, Target::Even),
                 };
-                let at = self.at.0.0;
+                let at = self.at.0 .0;
                 let now = at.clamp(start.min(deadline), deadline.max(start));
                 let spent = useful.weight(start, now);
                 let left = useful.weight(now, deadline);
@@ -808,8 +966,8 @@ impl Resetting for Reading {
     fn next_reset(&self) -> Option<Instant> {
         self.window_vector
             .iter()
-            .map(|window| window.resets.0.0)
-            .filter(|resets| *resets > self.at.0.0)
+            .map(|window| window.resets.0 .0)
+            .filter(|resets| *resets > self.at.0 .0)
             .min()
             .map(Instant)
     }
@@ -827,14 +985,14 @@ impl Levelling for Reading {
             - self
                 .window_vector
                 .iter()
-                .map(|window| window.used.0.0)
+                .map(|window| window.used.0 .0)
                 .max()
                 .unwrap_or(0);
         configuration
             .threshold_vector
             .iter()
-            .filter(|threshold| threshold.level != Level::Out && left >= threshold.left.0.0)
-            .max_by_key(|threshold| threshold.left.0.0)
+            .filter(|threshold| threshold.level != Level::Out && left >= threshold.left.0 .0)
+            .max_by_key(|threshold| threshold.left.0 .0)
             .map(|threshold| threshold.level.clone())
             .unwrap_or(Level::Low)
     }
@@ -893,7 +1051,7 @@ impl Configuring for Memory {
                 return Err(rule("percent must be between 0 and 100"))
             }
             Set::Threshold(value)
-                if value.level == Level::Out || !(0..=100).contains(&value.left.0.0) =>
+                if value.level == Level::Out || !(0..=100).contains(&value.left.0 .0) =>
             {
                 return Err(rule(
                     "Out follows provider allowance; threshold percent must be between 0 and 100",
@@ -956,11 +1114,10 @@ impl Configuring for Memory {
                     self.configuration.reminder_vector.push(value)
                 }
             }
-            Set::RemoveReminder(value) => {
-                self.configuration
-                    .reminder_vector
-                    .retain(|known| known != &value)
-            }
+            Set::RemoveReminder(value) => self
+                .configuration
+                .reminder_vector
+                .retain(|known| known != &value),
             Set::RedeemExpiring(value) => {
                 self.configuration.redeem_expiring = RedeemExpiring(value)
             }
@@ -979,15 +1136,20 @@ impl Configuring for Memory {
                     self.configuration.schedule.0.push(value)
                 }
             }
-            Set::RemoveSpan(value) => self.configuration.schedule.0.retain(|known| known != &value),
+            Set::RemoveSpan(value) => self
+                .configuration
+                .schedule
+                .0
+                .retain(|known| known != &value),
             Set::Override(value) => {
                 if !self.configuration.override_vector.contains(&value) {
                     self.configuration.override_vector.push(value)
                 }
             }
-            Set::RemoveOverride(value) => {
-                self.configuration.override_vector.retain(|known| known != &value)
-            }
+            Set::RemoveOverride(value) => self
+                .configuration
+                .override_vector
+                .retain(|known| known != &value),
             Set::Baseline(value) => self.configuration.baseline = value,
             Set::TimeZone(value) => self.configuration.time_zone_option = Some(value),
             Set::Program(_) | Set::Credentials(_) => {
@@ -997,7 +1159,7 @@ impl Configuring for Memory {
         if schedule_changes {
             self.configuration
                 .override_vector
-                .retain(|stretch| stretch.until.0.0 > now.0);
+                .retain(|stretch| stretch.until.0 .0 > now.0);
         }
         Ok(set)
     }
@@ -1021,7 +1183,7 @@ impl Redeeming for Memory {
             .reset_vector
             .iter()
             .filter(|reset| reset.reset_status == ResetStatus::Available)
-            .min_by_key(|reset| reset.expires.0.0)
+            .min_by_key(|reset| reset.expires.0 .0)
             .cloned()
         else {
             return RedeemDecision::NoReset;
@@ -1031,11 +1193,11 @@ impl Redeeming for Memory {
             .window_vector
             .iter()
             .find(|window| window.name == signal_energy_nexus::Name::Week)
-            .map(|window| window.used.0.0)
+            .map(|window| window.used.0 .0)
             .unwrap_or(0);
-        let expiring = reset.expires.0.0 - now <= self.configuration.redeem_expiring.0.0 * 60;
+        let expiring = reset.expires.0 .0 - now <= self.configuration.redeem_expiring.0 .0 * 60;
         if !latest.reading.allowed.0
-            || (expiring && week_used >= self.configuration.redeem_used_at_least.0.0)
+            || (expiring && week_used >= self.configuration.redeem_used_at_least.0 .0)
         {
             RedeemDecision::Allowed(reset)
         } else {
@@ -1142,15 +1304,19 @@ mod tests {
         value.at = At(Instant(50));
         value.window_vector[0].resets = Resets(Instant(150));
         value.window_vector[0].duration = Duration(Minutes(2));
-        let mut configuration = Configuration::default();
-        configuration.targets = Targets(vec![ProviderTarget {
-            provider: Provider::Codex,
-            target: spend_by(0),
-        }]);
-        let pace = value.pace(&configuration, &jiff::tz::TimeZone::UTC).remove(0);
+        let configuration = Configuration {
+            targets: Targets(vec![ProviderTarget {
+                provider: Provider::Codex,
+                target: spend_by(0),
+            }]),
+            ..Configuration::default()
+        };
+        let pace = value
+            .pace(&configuration, &jiff::tz::TimeZone::UTC)
+            .remove(0);
         assert_eq!(pace.used, Used(Percent(92)));
         assert_eq!(pace.standing, Standing::Over);
-        assert!(pace.expected.0.0 < pace.used.0.0);
+        assert!(pace.expected.0 .0 < pace.used.0 .0);
     }
     #[test]
     fn the_next_reset_is_the_soonest_window_reset_after_the_reading() {
@@ -1169,17 +1335,18 @@ mod tests {
         });
         assert_eq!(value.next_reset(), Some(Instant(150)));
         value.at = At(Instant(150));
-        assert_eq!(value.next_reset(), Some(Instant(200)), "a reset at the reading is past");
+        assert_eq!(
+            value.next_reset(),
+            Some(Instant(200)),
+            "a reset at the reading is past"
+        );
         value.at = At(Instant(200));
         assert_eq!(value.next_reset(), None);
     }
     #[test]
     fn a_target_applies_to_both_week_windows_and_not_the_session() {
         let mut value = reading(true, 40);
-        for (name, used, duration) in [
-            (Name::FableWeek, 60, 10080),
-            (Name::Session, 30, 300),
-        ] {
+        for (name, used, duration) in [(Name::FableWeek, 60, 10080), (Name::Session, 30, 300)] {
             value.window_vector.push(Window {
                 name,
                 used: Used(Percent(used)),
@@ -1187,11 +1354,13 @@ mod tests {
                 duration: Duration(Minutes(duration)),
             });
         }
-        let mut configuration = Configuration::default();
-        configuration.targets = Targets(vec![ProviderTarget {
-            provider: Provider::Codex,
-            target: spend_by(24),
-        }]);
+        let configuration = Configuration {
+            targets: Targets(vec![ProviderTarget {
+                provider: Provider::Codex,
+                target: spend_by(24),
+            }]),
+            ..Configuration::default()
+        };
         let pace = value.pace(&configuration, &jiff::tz::TimeZone::UTC);
         assert_eq!(pace.len(), 3);
         assert_eq!(pace[0].name, Name::Week);

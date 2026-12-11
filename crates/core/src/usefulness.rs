@@ -35,26 +35,26 @@ impl ScheduleChecking for Span {
         if self.weekday_vector.is_empty() {
             return Err("a span names at least one day".into());
         }
-        if !(0..=23).contains(&self.from.0.0) || !(0..=23).contains(&self.to.0.0) {
+        if !(0..=23).contains(&self.from.0 .0) || !(0..=23).contains(&self.to.0 .0) {
             return Err("a span's hours are between 0 and 23".into());
         }
-        if self.from.0.0 == self.to.0.0 {
+        if self.from.0 .0 == self.to.0 .0 {
             return Err("a span's From and To are different hours".into());
         }
-        percent(self.usefulness.0.0, "usefulness")
+        percent(self.usefulness.0 .0, "usefulness")
     }
 }
 impl ScheduleChecking for Override {
     fn check(&self) -> Result<(), String> {
-        if self.since.0.0 >= self.until.0.0 {
+        if self.since.0 .0 >= self.until.0 .0 {
             return Err("an override's Since is before its Until".into());
         }
-        percent(self.usefulness.0.0, "usefulness")
+        percent(self.usefulness.0 .0, "usefulness")
     }
 }
 impl ScheduleChecking for Baseline {
     fn check(&self) -> Result<(), String> {
-        percent(self.0.0, "the baseline")
+        percent(self.0 .0, "the baseline")
     }
 }
 
@@ -92,8 +92,12 @@ impl SpanReading for Span {
         }
     }
     fn names(&self, weekday: i64, hour: i64) -> bool {
-        let on = |day: i64| self.weekday_vector.iter().any(|named| day_index(named) == day);
-        let (from, to) = (self.from.0.0, self.to.0.0);
+        let on = |day: i64| {
+            self.weekday_vector
+                .iter()
+                .any(|named| day_index(named) == day)
+        };
+        let (from, to) = (self.from.0 .0, self.to.0 .0);
         if from < to {
             from <= hour && hour < to && on(weekday)
         } else {
@@ -104,7 +108,7 @@ impl SpanReading for Span {
         self.normalized().weekday_vector.len()
     }
     fn hour_count(&self) -> i64 {
-        (self.to.0.0 - self.from.0.0).rem_euclid(24)
+        (self.to.0 .0 - self.from.0 .0).rem_euclid(24)
     }
 }
 
@@ -120,7 +124,7 @@ impl<'a> UsefulTime<'a> {
         Self {
             schedule: &configuration.schedule.0,
             overrides: &configuration.override_vector,
-            baseline: configuration.baseline.0.0,
+            baseline: configuration.baseline.0 .0,
             zone,
         }
     }
@@ -135,18 +139,18 @@ impl<'a> UsefulTime<'a> {
         let next = self
             .overrides
             .iter()
-            .flat_map(|stretch| [stretch.since.0.0, stretch.until.0.0])
+            .flat_map(|stretch| [stretch.since.0 .0, stretch.until.0 .0])
             .filter(|edge| *edge > instant)
             .fold(instant + HOUR - local.rem_euclid(HOUR), i64::min);
         let usefulness = self
             .overrides
             .iter()
             .enumerate()
-            .filter(|(_, stretch)| stretch.since.0.0 <= instant && instant < stretch.until.0.0)
+            .filter(|(_, stretch)| stretch.since.0 .0 <= instant && instant < stretch.until.0 .0)
             .min_by_key(|(index, stretch)| {
-                (stretch.until.0.0 - stretch.since.0.0, Reverse(*index))
+                (stretch.until.0 .0 - stretch.since.0 .0, Reverse(*index))
             })
-            .map(|(_, stretch)| stretch.usefulness.0.0)
+            .map(|(_, stretch)| stretch.usefulness.0 .0)
             .unwrap_or_else(|| {
                 // 1970-01-01, day 0, was a Thursday: day 3 of a week that begins on Monday.
                 let weekday = (local.div_euclid(DAY) + 3).rem_euclid(7);
@@ -158,7 +162,7 @@ impl<'a> UsefulTime<'a> {
                     .min_by_key(|(index, span)| {
                         (span.day_count(), span.hour_count(), Reverse(*index))
                     })
-                    .map(|(_, span)| span.usefulness.0.0)
+                    .map(|(_, span)| span.usefulness.0 .0)
                     .unwrap_or(self.baseline)
             });
         (usefulness, next)
