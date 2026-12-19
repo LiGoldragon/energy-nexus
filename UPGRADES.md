@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.9.10 — The fixture declares itself test-only
+
+The fixture's Cargo manifest now marks it test-only on build-base 0.1.0.
+It is still linted, checked and documented, and stays out of the default
+package without a list in the flake. The proof-of-concept revision and
+contract pins are recorded once, beside the unchanged Memory fixture.
+No production behavior, contract, or Memory format change.
+
 ## 0.9.9 — Repaired legacy Programs can be carried on startup
 
 When a legacy Programs archive becomes readable and current Memory has no

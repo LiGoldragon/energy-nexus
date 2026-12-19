@@ -6,11 +6,11 @@
         "nixpkgs": "nixpkgs"
       },
       "locked": {
-        "lastModified": 1797720787,
-        "narHash": "sha256-HmCe9y6S/+70rHpj8a+zpG9caq2Igrg3g9gUncoQb9M=",
+        "lastModified": 1797721778,
+        "narHash": "sha256-L0PocbquZJRtQ6cyn1CPKgE6EoZ4wDDBQcSkwSw1UHU=",
         "owner": "LiGoldragon",
         "repo": "build-base",
-        "rev": "0d181b5378ba6cac4e1647650bd32ffb341e2076",
+        "rev": "5001cbe09da85258d74c14d53defbb48c3b12a12",
         "type": "github"
       },
       "original": {

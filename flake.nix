@@ -7,7 +7,6 @@
     { self, base }:
     base.lib.workspaceOutputs {
       cargoNix = ./Cargo.nix;
-      testOnlyMembers = [ "energy-nexus-test-fixtures" ];
 
       memberChecks =
         { check, ... }:

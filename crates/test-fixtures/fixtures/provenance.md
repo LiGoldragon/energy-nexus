@@ -7,6 +7,10 @@ It is the bare rkyv archive written by Energy's proof of concept,
 `226ff14f`, meta-signal-energy-nexus `c20f401c` and signal-flow `74f4dae4`,
 whose Address carries a Layer. No live file was read.
 
+The proof-of-concept unit on ouranos started on 2026-11-06 at 13:39:26,
+37 seconds after that commit. Its stores were `memory.rkyv` and
+`translator.rkyv` under `~/.local/state/energy-nexus/`.
+
 On 2026-11-09, a throwaway test (`crates/core/tests/old_fixture.rs`) in a
 clone of that revision on the remote builder added signal-flow `74f4dae4` as
 a core dev-dependency. The flake check `test` with `-L` printed the bytes in

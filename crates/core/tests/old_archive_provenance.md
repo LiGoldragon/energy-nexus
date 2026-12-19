@@ -1,11 +1,8 @@
 # Provenance of the archives written before the envelope
 
-The bare archives below were written by energy-nexus e5722529cd80ea23b3ce3f2b6ef45104a692651c, the
-revision the proof of concept runs on ouranos (its unit started on 2026-11-06 at 13:39:26, 37
-seconds after that commit; its memory is ~/.local/state/energy-nexus/memory.rkyv and
-translator.rkyv). That code reads and writes bare rkyv archives with signal-energy-nexus 226ff14f,
-meta-signal-energy-nexus c20f401c and signal-flow 74f4dae4, whose Address carries a Layer. No live
-file was read to make them.
+The bare archives below were written by the
+[proof-of-concept revision](../../test-fixtures/fixtures/provenance.md),
+whose pins and shared Memory fixture are recorded there.
 
 ## `OLD_ARCHIVES` (memory_admission.rs)
 
@@ -19,10 +16,7 @@ one offset, 49, the Layer discriminant 0 to 3.
 - layer 2: sha256 bd3370a7273169496efce6dac5ced18d31d5425a2f158a765cf401f5659119b1
 - layer 3: sha256 7377c0595d0ec957c48a36a4d5f0da676d3f79f2cf1b871d2fdff393fb5aec8c
 
-## The proof-of-concept archives
-
-The shared Memory fixture's provenance is
-[beside its archive](../../test-fixtures/fixtures/provenance.md).
+## The proof-of-concept Programs archive
 
 `fixtures/energy-translator-e5722529.rkyv`, 157 bytes, sha256
 bc0b57c6d6140a49431161bf798be37de030db0deddda1367cac1fe4191d6270, was made on
