@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.9.8 — The fixture crate joins the gate, not the default package
+
+The shared Memory fixture now inherits the workspace's edition and Rust
+version. Its own check lints it, and rustdoc checks every library member,
+including the fixture, without a hand-maintained list. The fixture stays out
+of the default package and its provenance lives beside the unchanged bytes.
+No production behavior, contract, or Memory format change.
+
 ## 0.9.7 — Unreadable legacy Programs stay in place
 
 The daemon journals an unreadable Programs archive at every start and leaves

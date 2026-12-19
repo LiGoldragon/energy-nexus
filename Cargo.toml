@@ -1,6 +1,12 @@
 [workspace]
-members = ["crates/core", "crates/emission", "crates/wire", "crates/daemon", "crates/translator"]
-exclude = ["crates/test-fixtures"]
+members = [
+    "crates/core",
+    "crates/emission",
+    "crates/wire",
+    "crates/daemon",
+    "crates/translator",
+    "crates/test-fixtures",
+]
 resolver = "2"
 
 [workspace.package]

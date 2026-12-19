@@ -1,6 +1,6 @@
 [package]
 name = "energy-nexus-test-fixtures"
-version = "0.9.5"
-edition = "2021"
-rust-version = "1.89"
+version = "0.9.8"
+edition.workspace = true
+rust-version.workspace = true
 publish = false

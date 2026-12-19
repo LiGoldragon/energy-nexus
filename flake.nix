@@ -7,6 +7,7 @@
     { self, base }:
     base.lib.workspaceOutputs {
       cargoNix = ./Cargo.nix;
+      testOnlyMembers = [ "energy-nexus-test-fixtures" ];
 
       memberChecks =
         { check, ... }:
@@ -15,17 +16,11 @@
         };
 
       extraChecks =
-        { check, doc, pkgs, toolchain, workspace, ... }:
+        { check, doc, libraryMembers, pkgs, toolchain, workspace, ... }:
         let
-          libraries = [
-            "energy-nexus-core"
-            "energy-nexus-emission"
-            "energy-nexus-translator"
-            "energy-nexus-wire"
-          ];
-          documentation = pkgs.lib.genAttrs libraries (
-            name: doc name [ "default" ] [ "-D" "warnings" ]
-          );
+          documentation = pkgs.lib.mapAttrs (
+            name: _: doc name [ "default" ] [ "-D" "warnings" ]
+          ) libraryMembers;
         in
         {
           energy-nexus-core-datom = check "energy-nexus-core" [ "default" "datom" ];
