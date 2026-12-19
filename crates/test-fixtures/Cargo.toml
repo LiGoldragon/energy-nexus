@@ -1,6 +1,6 @@
 [package]
 name = "energy-nexus-test-fixtures"
-version = "0.9.11"
+version = "0.9.12"
 edition.workspace = true
 rust-version.workspace = true
 publish = false

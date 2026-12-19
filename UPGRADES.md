@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.9.12 — The gate checks the default package for test-only crates
+
+Build-base 0.1.1 warns about invalid test-only metadata and verifies that
+the test fixture is absent from the default package's store closure and
+joined inputs. This changes the build gate only, not the daemon, contracts
+or Memory format.
+
 ## 0.9.11 — Carry missing legacy provider paths independently
 
 A readable legacy Programs archive fills each missing provider path without
