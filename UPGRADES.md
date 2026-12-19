@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.9.1 — Codex fixture follow-up
+
+Daemon and translator 0.9.1. The daemon's first-reading and Flow-return tests use one checked-in Codex fixture with a private log per test. The translator's reap test opens the original child's procfs status file before the call and checks that file, not a newly looked-up PID, after the answer. No contract or Memory change.
+
 ## 0.9.0 — Programs belong to Nexus Memory (format 6)
 
 Daemon, translator and emission 0.9.0; core 0.8.0, wire unchanged. Pins meta-signal-energy-nexus 0.11.0 (`071820faff9e354516aeb915057ef3440c1a5370`); the ordinary contract is unchanged. Deploy the daemon, translator and clients together.

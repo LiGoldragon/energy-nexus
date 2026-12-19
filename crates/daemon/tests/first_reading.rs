@@ -4,6 +4,8 @@
 //! provider, is the event of its first reading. A fake Flow answers the
 //! subscription and a fake Codex the reading; every wait is on an event and
 //! bounded by EVENT_WAIT.
+mod support;
+
 use energy_nexus_core::Memory;
 use energy_nexus_translator::{Translating, Translator};
 use energy_nexus_wire::{
@@ -57,30 +59,6 @@ fn greeted(stream: &mut UnixStream) {
     write_flow_frame(stream, &receipt);
 }
 
-/// A Codex stand-in: notes each rate-limit read in `log`, then answers one
-/// window that resets in an hour.
-fn fake_codex(directory: &std::path::Path, log: &std::path::Path) -> std::path::PathBuf {
-    use std::os::unix::fs::PermissionsExt;
-    let program = directory.join("codex");
-    std::fs::write(
-        &program,
-        format!(
-            r#"#!/bin/sh
-read a; read b; read c
-echo read >> {}
-resets=$(( $(date +%s) + 3600 ))
-printf '{{"jsonrpc":"2.0","id":2,"result":{{"rateLimits":{{"primary":{{"usedPercent":8,"resetsAt":%s,"windowDurationMins":300}}}}}}}}\n' "$resets"
-"#,
-            log.display()
-        ),
-    )
-    .unwrap();
-    let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-    permissions.set_mode(0o700);
-    std::fs::set_permissions(&program, permissions).unwrap();
-    program
-}
-
 fn call(input: Input) -> Vec<u8> {
     Call {
         caller: Caller {
@@ -111,8 +89,10 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     };
     std::fs::create_dir(&place.runtime).unwrap();
     std::fs::create_dir(&place.state).unwrap();
-    let log = directory.path().join("codex.log");
-    let codex = fake_codex(directory.path(), &log);
+    let support::CodexFixture {
+        program: codex,
+        log,
+    } = support::CodexFixture::at(directory.path());
 
     // Flow at the place: it takes Observe.TurnEnds, says so, and sends its
     // opening when the test lets it.

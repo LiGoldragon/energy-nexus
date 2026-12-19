@@ -165,18 +165,32 @@ pub trait CodexCalling {
 }
 impl CodexCalling for CodexProgram {
     fn codex_call(&self, method: &str, params: Value) -> Result<Value, String> {
+        AppServer::start(self)?.call(method, params)
+    }
+}
+/// A spawned Codex app-server, killed and reaped before its directory is removed.
+struct AppServer {
+    child: std::process::Child,
+    _directory: tempfile::TempDir,
+}
+impl AppServer {
+    fn start(program: &CodexProgram) -> Result<Self, String> {
         let directory = tempfile::tempdir().map_err(|error| error.to_string())?;
-        let mut server = AppServer(
-            Command::new(&self.0)
-                .arg("app-server")
-                .current_dir(directory.path())
-                .stdin(Stdio::piped())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::null())
-                .spawn()
-                .map_err(|e| e.to_string())?,
-        );
-        let mut input = server.0.stdin.take().ok_or("app-server stdin")?;
+        let child = Command::new(&program.0)
+            .arg("app-server")
+            .current_dir(directory.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| e.to_string())?;
+        Ok(Self {
+            child,
+            _directory: directory,
+        })
+    }
+    fn call(mut self, method: &str, params: Value) -> Result<Value, String> {
+        let mut input = self.child.stdin.take().ok_or("app-server stdin")?;
         for request in [
             json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"clientInfo":{"name":"energy-nexus","title":"energy-nexus","version":"1"}}}),
             json!({"jsonrpc":"2.0","method":"initialized"}),
@@ -184,7 +198,7 @@ impl CodexCalling for CodexProgram {
         ] {
             writeln!(input, "{request}").map_err(|e| e.to_string())?;
         }
-        let output = server.0.stdout.take().ok_or("app-server stdout")?;
+        let output = self.child.stdout.take().ok_or("app-server stdout")?;
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             let Ok(value) = serde_json::from_str::<Value>(&line) else {
                 continue;
@@ -199,12 +213,10 @@ impl CodexCalling for CodexProgram {
         Err("app-server closed".into())
     }
 }
-/// A spawned Codex app-server, killed and reaped when it goes out of scope.
-struct AppServer(std::process::Child);
 impl Drop for AppServer {
     fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 impl Emittable<Translator> for CodexRateLimits {
@@ -971,15 +983,18 @@ mod tests {
         // descriptor opened for writing it and cause ETXTBSY at exec.
         let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/codex-app-server.sh");
-        let value = CodexProgram(program.to_str().unwrap().into())
-            .codex_call("account/rateLimits/read", json!({}))
-            .unwrap();
-        assert_eq!(value["ok"], true);
-        let child = value["pid"]
-            .as_u64()
-            .expect("the app-server reports its PID");
-        let process = std::path::Path::new("/proc").join(child.to_string());
-        assert!(!process.exists(), "app-server {child} was not reaped");
+        let server = AppServer::start(&CodexProgram(program.to_str().unwrap().into())).unwrap();
+        let child = server.child.id();
+        // This open file refers to the original child even after PID reuse.
+        // A zombie still has a readable stat; a reaped child returns ESRCH.
+        let mut stat = std::fs::File::open(format!("/proc/{child}/stat")).unwrap();
+        let value = server.call("account/rateLimits/read", json!({})).unwrap();
+        assert_eq!(value, json!({"ok": true, "pid": child}));
+        let status = stat.read_to_string(&mut String::new());
+        assert!(
+            matches!(&status, Err(error) if error.raw_os_error() == Some(nix::errno::Errno::ESRCH as i32)),
+            "app-server {child} was not reaped: {status:?}"
+        );
     }
     #[test]
     fn meta_query_text_fixture() {

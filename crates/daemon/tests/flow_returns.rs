@@ -6,6 +6,8 @@
 //! end, as the first opening did. A fake Flow plays both Flows, placing its
 //! socket as every Nexus at a place does, and a fake Codex answers the
 //! readings; every wait is on an event and bounded by EVENT_WAIT.
+mod support;
+
 use energy_nexus_core::Memory;
 use energy_nexus_translator::{Translating, Translator};
 use energy_nexus_wire::{
@@ -16,7 +18,6 @@ use nix::unistd::Pid;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use signal_energy_nexus::{Call, Caller, Input, Output, Percent, Provider};
 use std::io::{Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
@@ -58,30 +59,6 @@ fn greeted(stream: &mut UnixStream) {
     let receipt =
         rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Input::receipt(&greeting)).unwrap();
     write_flow_frame(stream, &receipt);
-}
-
-/// A Codex stand-in: notes each rate-limit read in `log`; the first answers
-/// 8% used, every later one 97%, each with a window that resets in an hour.
-fn fake_codex(directory: &std::path::Path, log: &std::path::Path) -> std::path::PathBuf {
-    let program = directory.join("codex");
-    std::fs::write(
-        &program,
-        format!(
-            r#"#!/bin/sh
-read a; read b; read c
-if [ -e {log} ]; then used=97; else used=8; fi
-echo read >> {log}
-resets=$(( $(date +%s) + 3600 ))
-printf '{{"jsonrpc":"2.0","id":2,"result":{{"rateLimits":{{"primary":{{"usedPercent":%s,"resetsAt":%s,"windowDurationMins":300}}}}}}}}\n' "$used" "$resets"
-"#,
-            log = log.display()
-        ),
-    )
-    .unwrap();
-    let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-    permissions.set_mode(0o700);
-    std::fs::set_permissions(&program, permissions).unwrap();
-    program
 }
 
 fn call(input: Input) -> Vec<u8> {
@@ -163,8 +140,10 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
     };
     std::fs::create_dir(&place.runtime).unwrap();
     std::fs::create_dir(&place.state).unwrap();
-    let log = directory.path().join("codex.log");
-    let codex = fake_codex(directory.path(), &log);
+    let support::CodexFixture {
+        program: codex,
+        log,
+    } = support::CodexFixture::at(directory.path());
     let mut memory = Memory::default();
     memory.configuration.programs.codex_program_option = Some(
         meta_signal_energy_nexus::CodexProgram(codex.to_str().unwrap().into()),
