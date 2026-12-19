@@ -91,7 +91,8 @@ impl SocketPathing for Place {
 pub trait MemoryPathing {
     /// `<State>/energy.rkyv`: the daemon's Memory.
     fn memory(&self) -> std::path::PathBuf;
-    /// `<State>/energy-translator.rkyv`: the translator's configured programs.
+    /// `<State>/energy-translator.rkyv`: legacy Programs, carried by the daemon
+    /// into Memory and retired after the save.
     fn translator_memory(&self) -> std::path::PathBuf;
 }
 impl MemoryPathing for Place {

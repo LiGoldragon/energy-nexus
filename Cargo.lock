@@ -120,7 +120,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "energy-nexus-core"
-version = "0.8.1"
+version = "0.9.4"
 dependencies = [
  "datom-codec",
  "energy-nexus-wire",
@@ -131,11 +131,12 @@ dependencies = [
  "rkyv",
  "signal-energy-nexus",
  "signal-flow",
+ "tempfile",
 ]
 
 [[package]]
 name = "energy-nexus-daemon"
-version = "0.9.3"
+version = "0.9.4"
 dependencies = [
  "energy-nexus-core",
  "energy-nexus-emission",
@@ -154,11 +155,10 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-emission"
-version = "0.9.1"
+version = "0.9.4"
 dependencies = [
  "datom-codec",
  "ethos-zero",
- "meta-signal-energy-nexus",
  "rkyv",
  "signal",
  "signal-energy-nexus",
@@ -166,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-translator"
-version = "0.9.2"
+version = "0.9.4"
 dependencies = [
  "datom-codec",
  "energy-nexus-emission",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-wire"
-version = "0.5.2"
+version = "0.9.4"
 dependencies = [
  "nix",
  "rkyv",
@@ -434,8 +434,8 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-energy-nexus"
-version = "0.11.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=071820faff9e354516aeb915057ef3440c1a5370#071820faff9e354516aeb915057ef3440c1a5370"
+version = "0.11.1"
+source = "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=2e1f002f262e406f905cebc9b35042f989dd0a1d#2e1f002f262e406f905cebc9b35042f989dd0a1d"
 dependencies = [
  "datom-codec",
  "ethos-zero",
@@ -774,8 +774,8 @@ dependencies = [
 
 [[package]]
 name = "signal-energy-nexus"
-version = "0.11.0"
-source = "git+https://github.com/LiGoldragon/signal-energy-nexus?rev=5ab42b288d28db749c1889f9605e3189b6e51247#5ab42b288d28db749c1889f9605e3189b6e51247"
+version = "0.11.1"
+source = "git+https://github.com/LiGoldragon/signal-energy-nexus?rev=5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84#5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84"
 dependencies = [
  "datom-codec",
  "ethos-zero",

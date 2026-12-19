@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-emission"
-version = "0.9.1"
+version = "0.9.4"
 edition.workspace=true
 rust-version.workspace=true
 build = "build.rs"
@@ -8,11 +8,10 @@ build = "build.rs"
 [features]
 default = []
 # The generated records' datom derives; the Nexus process builds without them.
-datom = ["dep:datom-codec", "signal-energy-nexus/datom", "meta-signal-energy-nexus/datom"]
+datom = ["dep:datom-codec", "signal-energy-nexus/datom"]
 
 [dependencies]
 signal-energy-nexus.workspace=true
-meta-signal-energy-nexus.workspace=true
 rkyv.workspace=true
 signal.workspace=true
 datom-codec={workspace=true,optional=true}

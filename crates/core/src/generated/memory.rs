@@ -89,10 +89,8 @@ pub struct Configuration {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct Programs {
-    pub codex_program_option: core::option::Option<
-        meta_signal_energy_nexus::CodexProgram,
-    >,
+    pub codex_program_option: core::option::Option<signal_energy_nexus::CodexProgram>,
     pub claude_credentials_option: core::option::Option<
-        meta_signal_energy_nexus::ClaudeCredentials,
+        signal_energy_nexus::ClaudeCredentials,
     >,
 }

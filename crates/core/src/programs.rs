@@ -1,10 +1,76 @@
 //! At the format-6 boundary, the Nexus reads the retired translator archive
-//! and admits both stores in one commit. The retired file is never written.
+//! and admits both stores in one commit before retiring the old source.
+use std::path::{Path, PathBuf};
+
 use super::{Memory, Programs};
 use energy_nexus_wire::{
     Admission, Earlier, Envelope, MemoryPathing, MemoryRefusal, Persisted, Place, Upgrade,
 };
-use meta_signal_energy_nexus::{ClaudeCredentials, CodexProgram};
+use signal_energy_nexus::{ClaudeCredentials, CodexProgram};
+
+#[derive(Debug)]
+pub struct OpenedMemory {
+    pub admission: Admission<Memory>,
+    pub programs_archive: ProgramsArchive,
+}
+
+#[derive(Debug)]
+pub enum ProgramsArchive {
+    Absent,
+    Unreadable(MemoryRefusal),
+    Retirement {
+        path: PathBuf,
+        disposition: ArchiveDisposition,
+        outcome: std::io::Result<()>,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ArchiveDisposition {
+    Carried,
+    Superseded,
+}
+
+impl ProgramsArchive {
+    fn retire(path: PathBuf, disposition: ArchiveDisposition) -> Self {
+        let outcome = match std::fs::remove_file(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => match disposition {
+                ArchiveDisposition::Superseded => return Self::Absent,
+                ArchiveDisposition::Carried => Ok(()),
+            },
+            outcome => outcome,
+        };
+        Self::Retirement {
+            path,
+            disposition,
+            outcome,
+        }
+    }
+}
+
+impl std::fmt::Display for ProgramsArchive {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Absent => f.write_str("no legacy Programs archive"),
+            Self::Unreadable(refusal) => write!(f, "legacy Programs not carried: {refusal}"),
+            Self::Retirement {
+                path,
+                disposition,
+                outcome,
+            } => {
+                let disposition = match disposition {
+                    ArchiveDisposition::Carried => "carried into Energy Memory",
+                    ArchiveDisposition::Superseded => "superseded by current Energy Memory",
+                };
+                write!(f, "legacy Programs {}: {disposition}", path.display())?;
+                match outcome {
+                    Ok(()) => f.write_str("; retired"),
+                    Err(error) => write!(f, "; could not retire: {error}"),
+                }
+            }
+        }
+    }
+}
 
 impl Programs {
     pub const UNCONFIGURED: Self = Self {
@@ -15,33 +81,46 @@ impl Programs {
 
 impl Memory {
     /// Open the only active Memory at this place. A format-6 file is already
-    /// authoritative. Until that file has been saved, the old settings stay
-    /// available for a retry if either admission or the save fails.
-    pub fn load_at(place: &Place) -> Result<Admission<Self>, MemoryRefusal> {
+    /// authoritative. Otherwise the old settings stay available for a retry
+    /// if admission or the combined save fails.
+    pub fn load_at(place: &Place) -> Result<OpenedMemory, MemoryRefusal> {
         let path = place.memory();
         let mut admission = Self::admit(&path)?;
-        match &mut admission {
-            Admission::Admitted(_) => {}
-            Admission::Upgraded(_, upgrade) => {
-                upgrade.memory.configuration.programs =
-                    legacy_programs(place)?.unwrap_or(Programs::UNCONFIGURED);
-                upgrade.memory.save(&path)?;
-            }
-            Admission::Absent => {
-                if let Some(programs) = legacy_programs(place)? {
-                    let mut memory = Self::default();
-                    memory.configuration.programs = programs;
-                    memory.save(&path)?;
-                    return Ok(Admission::Admitted(memory));
-                }
-            }
+        let archive = place.translator_memory();
+        if matches!(admission, Admission::Admitted(_)) {
+            return Ok(OpenedMemory {
+                admission,
+                programs_archive: ProgramsArchive::retire(archive, ArchiveDisposition::Superseded),
+            });
         }
-        Ok(admission)
+        let (programs, report) = match legacy_programs(&archive) {
+            Ok(programs) => (programs, ProgramsArchive::Absent),
+            Err(refusal) => (None, ProgramsArchive::Unreadable(refusal)),
+        };
+        let carried = programs.is_some();
+        if let Admission::Upgraded(_, upgrade) = &mut admission {
+            upgrade.memory.configuration.programs = programs.unwrap_or(Programs::UNCONFIGURED);
+            upgrade.memory.save(&path)?;
+        } else if let Some(programs) = programs {
+            let mut memory = Self::default();
+            memory.configuration.programs = programs;
+            memory.save(&path)?;
+            admission = Admission::Admitted(memory);
+        }
+        let programs_archive = if carried {
+            ProgramsArchive::retire(archive, ArchiveDisposition::Carried)
+        } else {
+            report
+        };
+        Ok(OpenedMemory {
+            admission,
+            programs_archive,
+        })
     }
 }
 
-fn legacy_programs(place: &Place) -> Result<Option<Programs>, MemoryRefusal> {
-    let old = match LegacyPrograms::admit(&place.translator_memory())? {
+fn legacy_programs(path: &Path) -> Result<Option<Programs>, MemoryRefusal> {
+    let old = match LegacyPrograms::admit(path)? {
         Admission::Absent => return Ok(None),
         Admission::Admitted(old) => old,
         Admission::Upgraded(_, upgrade) => upgrade.memory,

@@ -4,8 +4,8 @@ use energy_nexus_core::operation::{
     Faulting_Data, Operation, Outcome as OperationOutcome, Reminding_Data,
 };
 use energy_nexus_core::{
-    Configuring, Levelling, Memory, NotCarried, OwnerZone, Pacing, RedeemDecision, Redeeming,
-    Remembering, Reminding, SessionFault,
+    Configuring, Levelling, Memory, NotCarried, OpenedMemory, OwnerZone, Pacing, ProgramsArchive,
+    RedeemDecision, Redeeming, Remembering, Reminding, SessionFault,
 };
 use energy_nexus_emission::{
     ClaudeUsage, CodexConsumeReset, CodexRateLimits, Consumption, Delivery, Emission, Failure,
@@ -128,6 +128,15 @@ impl Withholding for Nexus {
             .filter(|until| *until > now)
     }
 }
+fn report_missing_setting(provider: &Provider) {
+    let setting = match provider {
+        Provider::Codex => "CodexProgram",
+        Provider::Claude => "Credentials",
+    };
+    eprintln!(
+        "energy-nexus: no {setting} configured; set it with energy-nexus-meta 'Configure.{setting}.<path>'"
+    );
+}
 impl Nexus {
     /// Saves the candidate memory and only then makes it the memory in use:
     /// the memory in use never runs ahead of the file, and a failed save
@@ -155,6 +164,7 @@ impl Nexus {
                     }
                 };
                 let Some(emission) = emission else {
+                    report_missing_setting(&provider);
                     self.withheld.remove(&provider);
                     return OperationOutcome::Failed(Refused::ProviderDown(provider));
                 };
@@ -217,6 +227,7 @@ impl Nexus {
                             .codex_program_option
                             .clone()
                         else {
+                            report_missing_setting(&provider);
                             return OperationOutcome::Failed(Refused::ProviderDown(provider));
                         };
                         let key = Idempotency(format!("energy:{}:{}", reset.reset_id.0, now));
@@ -457,9 +468,15 @@ impl Serving for Place {
         self.confirm()?;
         // Memory next: a refused memory means no socket or thread is made.
         let path = self.memory();
-        let admission = Memory::load_at(&self).map_err(|refusal| {
+        let OpenedMemory {
+            admission,
+            programs_archive,
+        } = Memory::load_at(&self).map_err(|refusal| {
             std::io::Error::new(std::io::ErrorKind::InvalidData, refusal.to_string())
         })?;
+        if !matches!(programs_archive, ProgramsArchive::Absent) {
+            eprintln!("energy-nexus: {programs_archive}");
+        }
         if let energy_nexus_wire::Admission::Upgraded(earlier, _) = &admission {
             eprintln!("energy-nexus: {} upgraded from {earlier}", path.display());
         }
@@ -647,10 +664,8 @@ mod tests {
         std::fs::create_dir_all(root).unwrap();
         let mut memory = Memory::default();
         memory.configuration.programs = energy_nexus_core::Programs {
-            codex_program_option: Some(meta_signal_energy_nexus::CodexProgram(
-                "fixture-codex".into(),
-            )),
-            claude_credentials_option: Some(meta_signal_energy_nexus::ClaudeCredentials(
+            codex_program_option: Some(signal_energy_nexus::CodexProgram("fixture-codex".into())),
+            claude_credentials_option: Some(signal_energy_nexus::ClaudeCredentials(
                 "fixture-credentials".into(),
             )),
         };
@@ -694,7 +709,7 @@ mod tests {
     }
 
     fn on_disk(root: &std::path::Path) -> Memory {
-        match Memory::load(&root.join("energy.rkyv")).unwrap() {
+        match Memory::admit(&root.join("energy.rkyv")).unwrap() {
             Admission::Admitted(memory) => memory,
             other => panic!("the committed file is current, got {other:?}"),
         }
@@ -772,8 +787,7 @@ mod tests {
 
     #[test]
     fn only_configured_provider_calls_emit_their_own_path() {
-        use meta_signal_energy_nexus::{ClaudeCredentials, CodexProgram};
-        use signal_energy_nexus::{Expires, ResetId, ResetStatus};
+        use signal_energy_nexus::{ClaudeCredentials, CodexProgram, Expires, ResetId, ResetStatus};
 
         let root = tempfile::tempdir().unwrap();
         let mut nexus = nexus(root.path());
@@ -785,6 +799,18 @@ mod tests {
                 Output::Refused(Refused::ProviderDown(provider))
             );
         }
+        let mut held = reading(99);
+        held.allowed = signal_energy_nexus::Allowed(false);
+        held.reset_vector.push(Reset {
+            reset_id: ResetId("reset-for-path-test".into()),
+            reset_status: ResetStatus::Available,
+            expires: Expires(Instant(i64::MAX)),
+        });
+        nexus.memory.remember(held);
+        assert_eq!(
+            nexus.redeem(Provider::Codex),
+            Output::Refused(Refused::ProviderDown(Provider::Codex))
+        );
         assert_eq!(translator.calls(), 0);
 
         let codex_program = CodexProgram("new-codex".into());
@@ -795,14 +821,6 @@ mod tests {
         };
         let _ = nexus.attempt(Operation::Reading(Provider::Codex));
         let _ = nexus.attempt(Operation::Reading(Provider::Claude));
-        let mut held = reading(99);
-        held.allowed = signal_energy_nexus::Allowed(false);
-        held.reset_vector.push(Reset {
-            reset_id: ResetId("reset-for-path-test".into()),
-            reset_status: ResetStatus::Available,
-            expires: Expires(Instant(i64::MAX)),
-        });
-        nexus.memory.remember(held);
         let _ = nexus.attempt(Operation::Redeeming(Provider::Codex));
         let calls = translator.calls.lock().unwrap();
         let [Emission::CodexRateLimits(read), Emission::ClaudeUsage(usage), Emission::CodexConsumeReset(consume)] =

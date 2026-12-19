@@ -423,7 +423,7 @@ rec {
       };
       "energy-nexus-core" = rec {
         crateName = "energy-nexus-core";
-        version = "0.8.1";
+        version = "0.9.4";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/core; };
         libName = "energy_nexus_core";
@@ -477,6 +477,10 @@ rec {
             packageId = "signal-flow";
             usesDefaultFeatures = false;
           }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
         ];
         features = {
           "datom" = [ "dep:datom-codec" "signal-energy-nexus/datom" "meta-signal-energy-nexus/datom" ];
@@ -485,7 +489,7 @@ rec {
       };
       "energy-nexus-daemon" = rec {
         crateName = "energy-nexus-daemon";
-        version = "0.9.3";
+        version = "0.9.4";
         edition = "2021";
         crateBin = [
           {
@@ -576,7 +580,7 @@ rec {
       };
       "energy-nexus-emission" = rec {
         crateName = "energy-nexus-emission";
-        version = "0.9.1";
+        version = "0.9.4";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "energy_nexus_emission";
@@ -585,11 +589,6 @@ rec {
             name = "datom-codec";
             packageId = "datom-codec";
             optional = true;
-          }
-          {
-            name = "meta-signal-energy-nexus";
-            packageId = "meta-signal-energy-nexus";
-            usesDefaultFeatures = false;
           }
           {
             name = "rkyv";
@@ -615,13 +614,13 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "signal-energy-nexus/datom" "meta-signal-energy-nexus/datom" ];
+          "datom" = [ "dep:datom-codec" "signal-energy-nexus/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
       "energy-nexus-translator" = rec {
         crateName = "energy-nexus-translator";
-        version = "0.9.2";
+        version = "0.9.4";
         edition = "2021";
         crateBin = [
           {
@@ -747,7 +746,7 @@ rec {
       };
       "energy-nexus-wire" = rec {
         crateName = "energy-nexus-wire";
-        version = "0.5.2";
+        version = "0.9.4";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/wire; };
         libName = "energy_nexus_wire";
@@ -1562,13 +1561,13 @@ rec {
       };
       "meta-signal-energy-nexus" = rec {
         crateName = "meta-signal-energy-nexus";
-        version = "0.11.0";
+        version = "0.11.1";
         edition = "2021";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-energy-nexus";
-          rev = "071820faff9e354516aeb915057ef3440c1a5370";
-          sha256 = "0r8z7s0snjn1d3v8kll0gpa5h17l675n6wkymq7r4p7m1mjl3w1i";
+          rev = "2e1f002f262e406f905cebc9b35042f989dd0a1d";
+          sha256 = "0iwdcs97rdnmswgznjwapjggwvlkqc88gvpyi9rwcw916lavdnib";
         };
         libName = "meta_signal_energy_nexus";
         dependencies = [
@@ -2699,13 +2698,13 @@ rec {
       };
       "signal-energy-nexus" = rec {
         crateName = "signal-energy-nexus";
-        version = "0.11.0";
+        version = "0.11.1";
         edition = "2021";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-energy-nexus";
-          rev = "5ab42b288d28db749c1889f9605e3189b6e51247";
-          sha256 = "1yg9ylgwdvkisc5s6r4ah0nn5k3dbs2my1a4j7ih768p97higs70";
+          rev = "5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84";
+          sha256 = "0lcv4kzz6qn196cvdph69m8hknkvc5b6xm447hsdg55mgsaxz7q1";
         };
         libName = "signal_energy_nexus";
         dependencies = [

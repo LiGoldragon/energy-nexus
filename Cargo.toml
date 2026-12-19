@@ -7,8 +7,8 @@ edition = "2021"
 rust-version = "1.89"
 
 [workspace.dependencies]
-signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "5ab42b288d28db749c1889f9605e3189b6e51247", default-features = false }
-meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "071820faff9e354516aeb915057ef3440c1a5370", default-features = false }
+signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84", default-features = false }
+meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "2e1f002f262e406f905cebc9b35042f989dd0a1d", default-features = false }
 # Flow's train (Flow 0.99.0): the in-tree contract the Flow Nexus speaks
 # (signal-flow 0.93.0), whose recipients are faculties, and the Signal, Datom
 # Codec and Protos it is built on, written by the full rev strings Flow

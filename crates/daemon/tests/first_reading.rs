@@ -162,24 +162,22 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     };
     let codex_path = codex.to_str().unwrap();
     assert_eq!(
-        configure(&format!("Configure.Program.{{ Codex {codex_path} }}")),
-        format!("Configured.Program.{{ Codex {codex_path} }}"),
+        configure(&format!("Configure.CodexProgram.{codex_path}")),
+        format!("Configured.CodexProgram.{codex_path}"),
     );
     let credentials = "/fixture/claude-credentials.json";
     assert_eq!(
         configure(&format!("Configure.Credentials.{credentials}")),
         format!("Configured.Credentials.{credentials}"),
     );
-    assert!(configure("Configure.Program.{ Flow /fixture/flow }")
-        .starts_with("ConfigureRefused.RuleRefused."));
     let Admission::Admitted(memory) = Memory::admit(&place.memory()).unwrap() else {
         panic!("configured settings were not committed to Nexus Memory");
     };
     assert_eq!(
         memory.configuration.programs,
         energy_nexus_core::Programs {
-            codex_program_option: Some(meta_signal_energy_nexus::CodexProgram(codex_path.into())),
-            claude_credentials_option: Some(meta_signal_energy_nexus::ClaudeCredentials(
+            codex_program_option: Some(signal_energy_nexus::CodexProgram(codex_path.into())),
+            claude_credentials_option: Some(signal_energy_nexus::ClaudeCredentials(
                 credentials.into()
             )),
         }

@@ -218,16 +218,6 @@ pub trait Persisted: Sized {
         memory.validate().map_err(payload)?;
         Ok(Admission::Admitted(memory))
     }
-    /// Reads the path; an earlier archive is upgraded on open: written in
-    /// the current envelope before it is answered, the file left as it was
-    /// when that write fails. Nothing is written for an absent entry.
-    fn load(path: &Path) -> Result<Admission<Self>, MemoryRefusal> {
-        let admission = Self::admit(path)?;
-        if let Admission::Upgraded(_, upgrade) = &admission {
-            upgrade.memory.save(path)?;
-        }
-        Ok(admission)
-    }
     /// Writes the envelope and the archive to `<path>.new`, syncs it and
     /// renames it over the path. The Nexus is its memory's one writer.
     fn save(&self, path: &Path) -> Result<(), MemoryRefusal> {

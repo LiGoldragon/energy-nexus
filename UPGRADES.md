@@ -1,5 +1,18 @@
 # Upgrades
 
+## 0.9.4 — One first open and typed provider settings
+
+Energy's five crates share version 0.9.4. Set the executable with
+`Configure.CodexProgram.<path>`; `Configure.Credentials.<path>` is unchanged.
+Ordinary Signal owns both types; meta, Memory and Emission import them.
+The ordinary wire and format-6 Memory stay unchanged. The meta greeting moves.
+
+Only the place-aware open can upgrade and save Memory. It journals a legacy
+Programs archive it cannot read and proceeds without the settings. It retires
+the old source after the combined save, or when current Memory already
+supersedes it. A failed combined save leaves the old sources in place. Missing
+provider settings are named in the journal; ordinary answers are unchanged.
+
 ## 0.9.2 — Per-crate Nix builds
 
 Daemon and translator 0.9.2, core 0.8.1, emission 0.9.1; wire unchanged. Energy uses build-base and the committed crate2nix graph. Each crate builds from its own directory, including its Ethos inputs; the daemon's archive test likewise reads its fixture from its own crate. The gate runs the workspace tests and the daemon's normal-dependency boundary, as before, and checks that the generated Cargo graph is current. The default package still provides all five executables. No contract or Memory change.

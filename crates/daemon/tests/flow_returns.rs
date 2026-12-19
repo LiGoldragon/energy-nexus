@@ -145,9 +145,9 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
         log,
     } = support::CodexFixture::at(directory.path());
     let mut memory = Memory::default();
-    memory.configuration.programs.codex_program_option = Some(
-        meta_signal_energy_nexus::CodexProgram(codex.to_str().unwrap().into()),
-    );
+    memory.configuration.programs.codex_program_option = Some(signal_energy_nexus::CodexProgram(
+        codex.to_str().unwrap().into(),
+    ));
     memory.save(&place.memory()).unwrap();
     let socket = place.runtime.join("flow.sock");
 

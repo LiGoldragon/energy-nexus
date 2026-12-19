@@ -9,11 +9,12 @@ pub use generated::operation;
 pub use generated::operation::{LevelChange, Old};
 
 mod programs;
+pub use programs::{ArchiveDisposition, OpenedMemory, ProgramsArchive};
 mod usefulness;
 pub use usefulness::{ScheduleChecking, SpanReading, UsefulTime};
 
 use energy_nexus_wire::{Earlier, Envelope, Persisted, Upgrade};
-use meta_signal_energy_nexus::{CodexProgram, ConfigureRefused, Program, ProviderTarget, Set};
+use meta_signal_energy_nexus::{ConfigureRefused, ProviderTarget, Set};
 use signal_energy_nexus::{
     Baseline, Expected, Hours, HoursLeft, Instant, Left, Level, Minutes, Name, Pace, PerUsefulHour,
     Percent, Provider, Reading, Recipient, Reminder, Reset, ResetStatus, Standing, Target,
@@ -1213,18 +1214,9 @@ impl Configuring for Memory {
                 .retain(|known| known != &value),
             Set::Baseline(value) => self.configuration.baseline = value,
             Set::TimeZone(value) => self.configuration.time_zone_option = Some(value),
-            Set::Program(value) => match value.program {
-                Program::Codex => {
-                    self.configuration.programs.codex_program_option =
-                        Some(CodexProgram(value.path.0));
-                }
-                Program::Flow => {
-                    return Err(rule(
-                        "no Flow program is used: reminders reach the Flow Nexus on \
-                         its socket at the place, as Signal",
-                    ));
-                }
-            },
+            Set::CodexProgram(path) => {
+                self.configuration.programs.codex_program_option = Some(path)
+            }
             Set::Credentials(path) => {
                 self.configuration.programs.claude_credentials_option = Some(path)
             }
@@ -1463,7 +1455,7 @@ mod tests {
             .unwrap();
         memory.save(&path).unwrap();
 
-        let restored = match Memory::load(&path).unwrap() {
+        let restored = match Memory::admit(&path).unwrap() {
             Admission::Admitted(memory) => memory,
             other => panic!("a saved memory is admitted as it is, got {other:?}"),
         };
@@ -1518,7 +1510,7 @@ mod tests {
             std::fs::write(&path, envelope(&memory)).unwrap();
             let before = std::fs::read(&path).unwrap();
             assert!(
-                matches!(Memory::load(&path), Err(MemoryRefusal::Payload { .. })),
+                matches!(Memory::admit(&path), Err(MemoryRefusal::Payload { .. })),
                 "rule {broken}"
             );
             assert_eq!(std::fs::read(&path).unwrap(), before);

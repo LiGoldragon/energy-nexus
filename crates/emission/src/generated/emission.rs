@@ -14,7 +14,7 @@ extern crate alloc;
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct CodexRateLimits {
-    pub codex_program: meta_signal_energy_nexus::CodexProgram,
+    pub codex_program: signal_energy_nexus::CodexProgram,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -23,7 +23,7 @@ pub struct CodexRateLimits {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct ClaudeUsage {
-    pub claude_credentials: meta_signal_energy_nexus::ClaudeCredentials,
+    pub claude_credentials: signal_energy_nexus::ClaudeCredentials,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -39,7 +39,7 @@ pub struct Idempotency(pub alloc::string::String);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct CodexConsumeReset {
-    pub codex_program: meta_signal_energy_nexus::CodexProgram,
+    pub codex_program: signal_energy_nexus::CodexProgram,
     pub reset_id: signal_energy_nexus::ResetId,
     pub idempotency: Idempotency,
 }

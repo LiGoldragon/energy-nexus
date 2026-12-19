@@ -1,6 +1,5 @@
 Emission
-[ :signal_energy_nexus:[ Reading ResetId Recipient Level Provider Reset ]
-  :meta_signal_energy_nexus:[ CodexProgram ClaudeCredentials ] ]
+[ :signal_energy_nexus:[ Reading ResetId Recipient Level Provider Reset CodexProgram ClaudeCredentials ] ]
 [ CodexRateLimits                                          ; one external call per emission, the n-th outcome its own
   CodexConsumeReset
   ClaudeUsage
@@ -9,8 +8,8 @@ Emission
 [ CodexRateLimitsObserved.Observation                      ; Codex's rate limits, read through its app-server
   CodexResetConsumed.Consumption                           ; one reset consumed, idempotently
   ClaudeUsageObserved.Observation                          ; Claude's usage, read with its credentials
-  ReminderSent.Delivery                                    ; one reminder sent through the Flow Nexus client
-  FaultSent.Delivery ]                                     ; one Session-spent fault sent through the Flow Nexus client
+  ReminderSent.Delivery                                    ; one reminder sent through the Flow Nexus socket
+  FaultSent.Delivery ]                                     ; one Session-spent fault sent through the Flow Nexus socket
 [ CodexRateLimits.{ CodexProgram }
   ClaudeUsage.{ ClaudeCredentials }
   CodexConsumeReset.{ CodexProgram ResetId Idempotency.String }

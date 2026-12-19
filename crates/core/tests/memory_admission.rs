@@ -7,14 +7,18 @@
 use std::path::{Path, PathBuf};
 
 use energy_nexus_core::{
-    addressed, earlier, unversioned, version1, version2, version3, version4, Carry, Configuring,
-    Memory, NotCarried, RedeemExpiring, RedeemUsedAtLeast, Remembering, UnmappedReminder,
+    addressed, earlier, unversioned, version1, version2, version3, version4, ArchiveDisposition,
+    Carry, Configuring, Memory, NotCarried, OpenedMemory, Programs, ProgramsArchive,
+    RedeemExpiring, RedeemUsedAtLeast, Remembering, UnmappedReminder,
 };
 use energy_nexus_wire::{
     Admission, Earlier, MemoryPathing, MemoryRefusal, Persisted, Place, PlaceName,
 };
-use meta_signal_energy_nexus::{ClaudeCredentials, CodexProgram, ProviderTarget, Set};
-use signal_energy_nexus::{Instant, Level, Minutes, Name, Percent, Provider, Target, Threshold};
+use meta_signal_energy_nexus::{ProviderTarget, Set};
+use signal_energy_nexus::{
+    ClaudeCredentials, CodexProgram, Instant, Level, Minutes, Name, Percent, Provider, Target,
+    Threshold,
+};
 
 struct Root(PathBuf);
 
@@ -35,6 +39,9 @@ impl Root {
             runtime: self.0.clone(),
             state: self.0.clone(),
         }
+    }
+    fn open(&self) -> Result<Admission<Memory>, MemoryRefusal> {
+        Memory::load_at(&self.place()).map(|opened| opened.admission)
     }
 }
 
@@ -58,7 +65,16 @@ fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
     let place = root.place();
     std::fs::write(place.memory(), VERSION_FIVE).unwrap();
     std::fs::write(place.translator_memory(), PROGRAMS_V1).unwrap();
-    let Admission::Upgraded(Earlier::Version(5), upgrade) = Memory::load_at(&place).unwrap() else {
+    let OpenedMemory {
+        admission: Admission::Upgraded(Earlier::Version(5), upgrade),
+        programs_archive:
+            ProgramsArchive::Retirement {
+                disposition: ArchiveDisposition::Carried,
+                outcome: Ok(()),
+                ..
+            },
+    } = Memory::load_at(&place).unwrap()
+    else {
         panic!("format 5 must upgrade");
     };
     assert!(upgrade.uncarried.is_empty());
@@ -83,10 +99,7 @@ fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
             )),
         }
     );
-    assert_eq!(
-        std::fs::read(place.translator_memory()).unwrap(),
-        PROGRAMS_V1
-    );
+    assert!(!place.translator_memory().exists());
     memory
         .configure(
             Set::Credentials(ClaudeCredentials("/fixture/new-credentials".into())),
@@ -99,9 +112,17 @@ fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
         b"the retired archive is no longer read",
     )
     .unwrap();
-    assert!(
-        matches!(Memory::load_at(&place).unwrap(), Admission::Admitted(saved) if saved == memory)
-    );
+    let again = Memory::load_at(&place).unwrap();
+    assert!(matches!(again.admission, Admission::Admitted(saved) if saved == memory));
+    assert!(matches!(
+        again.programs_archive,
+        ProgramsArchive::Retirement {
+            disposition: ArchiveDisposition::Superseded,
+            outcome: Ok(()),
+            ..
+        }
+    ));
+    assert!(!place.translator_memory().exists());
 }
 
 #[test]
@@ -109,7 +130,16 @@ fn bare_programs_can_seed_memory_when_no_provider_reading_has_been_saved() {
     let root = Root::new("programs-bare");
     let place = root.place();
     std::fs::write(place.translator_memory(), PROGRAMS_BARE).unwrap();
-    let Admission::Admitted(memory) = Memory::load_at(&place).unwrap() else {
+    let OpenedMemory {
+        admission: Admission::Admitted(memory),
+        programs_archive:
+            ProgramsArchive::Retirement {
+                disposition: ArchiveDisposition::Carried,
+                outcome: Ok(()),
+                ..
+            },
+    } = Memory::load_at(&place).unwrap()
+    else {
         panic!("the settings need Memory even when no reading has been taken");
     };
     assert!(memory.history().is_empty());
@@ -125,28 +155,50 @@ fn bare_programs_can_seed_memory_when_no_provider_reading_has_been_saved() {
             "/nix/store/1q41fx3vb1hqzdgkr0nk5b0pc4jvyhl1-codex-0.166.0/bin/codex".into()
         ))
     );
-    assert_eq!(
-        std::fs::read(place.translator_memory()).unwrap(),
-        PROGRAMS_BARE
-    );
-    assert!(
-        matches!(Memory::load_at(&place).unwrap(), Admission::Admitted(saved) if saved == memory)
-    );
+    assert!(!place.translator_memory().exists());
+    assert!(matches!(root.open().unwrap(), Admission::Admitted(saved) if saved == memory));
+    std::fs::remove_file(place.memory()).unwrap();
+    assert!(matches!(root.open().unwrap(), Admission::Absent));
 }
 
 #[test]
-fn a_refused_programs_read_or_combined_write_leaves_both_old_sources_intact() {
-    let root = Root::new("programs-retry");
+fn an_unreadable_programs_archive_does_not_prevent_start_or_upgrade() {
+    let root = Root::new("programs-unreadable");
     let place = root.place();
-    std::fs::write(place.memory(), VERSION_FIVE).unwrap();
     std::fs::write(place.translator_memory(), b"not an archive").unwrap();
-    assert!(Memory::load_at(&place).is_err());
-    assert_eq!(std::fs::read(place.memory()).unwrap(), VERSION_FIVE);
+    let fresh = Memory::load_at(&place).unwrap();
+    assert!(matches!(fresh.admission, Admission::Absent));
+    assert!(matches!(
+        fresh.programs_archive,
+        ProgramsArchive::Unreadable(_)
+    ));
+    assert!(!place.memory().exists());
+
+    std::fs::write(place.memory(), VERSION_FIVE).unwrap();
+    let upgrade = Memory::load_at(&place).unwrap();
+    assert!(matches!(
+        upgrade.programs_archive,
+        ProgramsArchive::Unreadable(_)
+    ));
+    let Admission::Upgraded(Earlier::Version(5), upgrade) = upgrade.admission else {
+        panic!("format 5 must upgrade even when legacy Programs cannot be used");
+    };
+    assert_eq!(
+        upgrade.memory.configuration.programs,
+        Programs::UNCONFIGURED
+    );
     assert_eq!(
         std::fs::read(place.translator_memory()).unwrap(),
         b"not an archive"
     );
+    written_in_the_envelope(&root, &upgrade.memory);
+}
 
+#[test]
+fn a_failed_combined_write_leaves_both_old_sources_until_success() {
+    let root = Root::new("programs-retry");
+    let place = root.place();
+    std::fs::write(place.memory(), VERSION_FIVE).unwrap();
     std::fs::write(place.translator_memory(), PROGRAMS_V1).unwrap();
     let blocked = place.memory().with_extension("new");
     std::fs::create_dir(&blocked).unwrap();
@@ -161,9 +213,10 @@ fn a_refused_programs_read_or_combined_write_leaves_both_old_sources_intact() {
     );
     std::fs::remove_dir(blocked).unwrap();
     assert!(matches!(
-        Memory::load_at(&place),
+        root.open(),
         Ok(Admission::Upgraded(Earlier::Version(5), _))
     ));
+    assert!(!place.translator_memory().exists());
 }
 
 /// The archive energy-nexus e5722529 wrote for a Memory with one reminder
@@ -210,7 +263,7 @@ fn snapshot(directory: &Path) -> Vec<(String, Vec<u8>)> {
 fn refused(root: &Root, bytes: &[u8]) -> MemoryRefusal {
     std::fs::write(root.memory(), bytes).expect("seed");
     let before = snapshot(&root.0);
-    let refusal = Memory::load(&root.memory()).expect_err("load refuses the file");
+    let refusal = root.open().expect_err("load refuses the file");
     assert_eq!(
         snapshot(&root.0),
         before,
@@ -221,7 +274,7 @@ fn refused(root: &Root, bytes: &[u8]) -> MemoryRefusal {
 
 fn upgraded(root: &Root, bytes: &[u8]) -> (Memory, Vec<NotCarried>) {
     std::fs::write(root.memory(), bytes).expect("seed");
-    match Memory::load(&root.memory()).expect("the unversioned archive opens") {
+    match root.open().expect("the unversioned archive opens") {
         Admission::Upgraded(Earlier::Unenveloped, upgrade) => (upgrade.memory, upgrade.uncarried),
         other => panic!("an unversioned archive is upgraded, got {other:?}"),
     }
@@ -232,7 +285,7 @@ fn written_in_the_envelope(root: &Root, memory: &Memory) {
     let bytes = std::fs::read(root.memory()).unwrap();
     assert_eq!(&bytes[..8], b"ENXMEMRY");
     assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 6);
-    match Memory::load(&root.memory()).unwrap() {
+    match Memory::admit(&root.memory()).unwrap() {
         Admission::Admitted(reopened) => {
             assert_eq!(reopened.configuration(), memory.configuration());
             assert_eq!(reopened.history(), memory.history());
@@ -327,10 +380,7 @@ fn an_upgrade_that_cannot_be_written_leaves_the_old_file() {
     let root = Root::new("unwritable");
     std::fs::write(root.memory(), OLD_FULL).unwrap();
     std::fs::create_dir(root.memory().with_extension("new")).unwrap();
-    assert!(matches!(
-        Memory::load(&root.memory()),
-        Err(MemoryRefusal::Write { .. })
-    ));
+    assert!(matches!(root.open(), Err(MemoryRefusal::Write { .. })));
     assert_eq!(std::fs::read(root.memory()).unwrap(), OLD_FULL);
 }
 
@@ -413,19 +463,13 @@ fn an_entry_that_cannot_be_read_is_refused_and_a_link_is_read_through() {
     let root = Root::new("entries");
     std::os::unix::fs::symlink(root.0.join("nowhere"), root.memory()).expect("dangling link");
     assert!(
-        matches!(
-            Memory::load(&root.memory()),
-            Err(MemoryRefusal::Read { .. })
-        ),
+        matches!(root.open(), Err(MemoryRefusal::Read { .. })),
         "a dangling link is no memory made new"
     );
     std::fs::remove_file(root.memory()).unwrap();
 
     std::fs::create_dir(root.memory()).expect("a directory in place of the file");
-    assert!(matches!(
-        Memory::load(&root.memory()),
-        Err(MemoryRefusal::Read { .. })
-    ));
+    assert!(matches!(root.open(), Err(MemoryRefusal::Read { .. })));
     std::fs::remove_dir(root.memory()).unwrap();
 
     let target = root.0.join("elsewhere.rkyv");
@@ -438,7 +482,7 @@ fn an_entry_that_cannot_be_read_is_refused_and_a_link_is_read_through() {
         .unwrap();
     memory.save(&target).unwrap();
     std::os::unix::fs::symlink(&target, root.memory()).expect("link to a memory");
-    match Memory::load(&root.memory()).unwrap() {
+    match root.open().unwrap() {
         Admission::Admitted(read) => {
             assert_eq!(
                 read.configuration().redeem_expiring,
@@ -458,19 +502,13 @@ fn an_entry_that_cannot_be_read_is_refused_and_a_link_is_read_through() {
         std::os::unix::fs::PermissionsExt::from_mode(0o000),
     )
     .unwrap();
-    assert!(matches!(
-        Memory::load(&root.memory()),
-        Err(MemoryRefusal::Read { .. })
-    ));
+    assert!(matches!(root.open(), Err(MemoryRefusal::Read { .. })));
 }
 
 #[test]
 fn only_a_missing_entry_is_a_memory_made_new_and_load_creates_nothing() {
     let root = Root::new("missing");
-    assert!(matches!(
-        Memory::load(&root.memory()),
-        Ok(Admission::Absent)
-    ));
+    assert!(matches!(root.open(), Ok(Admission::Absent)));
     assert!(snapshot(&root.0).is_empty(), "load creates nothing");
 }
 
@@ -540,7 +578,7 @@ fn version_one_file() -> Vec<u8> {
 fn a_stored_polling_interval_is_dropped_by_the_upgrade() {
     let root = Root::new("version-one");
     std::fs::write(root.memory(), version_one_file()).unwrap();
-    let memory = match Memory::load(&root.memory()).expect("format version 1 opens") {
+    let memory = match root.open().expect("format version 1 opens") {
         Admission::Upgraded(Earlier::Version(1), upgrade) => {
             assert_eq!(
                 upgrade
@@ -637,7 +675,7 @@ fn version_two_file() -> Vec<u8> {
 fn format_version_two_is_carried_into_an_empty_schedule_but_for_its_reminder() {
     let root = Root::new("version-two");
     std::fs::write(root.memory(), version_two_file()).unwrap();
-    let memory = match Memory::load(&root.memory()).expect("format version 2 opens") {
+    let memory = match root.open().expect("format version 2 opens") {
         Admission::Upgraded(Earlier::Version(2), upgrade) => {
             assert_eq!(
                 upgrade.uncarried.len(),
@@ -837,7 +875,7 @@ fn format_version_three_carries_each_provider_instant_as_hours_before_the_week_r
 ) {
     let root = Root::new("version-three");
     std::fs::write(root.memory(), version_three_file()).unwrap();
-    let (memory, uncarried) = match Memory::load(&root.memory()).expect("format version 3 opens") {
+    let (memory, uncarried) = match root.open().expect("format version 3 opens") {
         Admission::Upgraded(Earlier::Version(3), upgrade) => (upgrade.memory, upgrade.uncarried),
         other => panic!("format version 3 is upgraded, got {other:?}"),
     };
@@ -1058,7 +1096,7 @@ fn a_version_four_file_is_carried_equal_but_for_its_reminder_which_is_named() {
     assert_eq!(old.history.0, written_readings());
 
     std::fs::write(root.memory(), VERSION_FOUR).unwrap();
-    let (memory, uncarried) = match Memory::load(&root.memory()).expect("format version 4 opens") {
+    let (memory, uncarried) = match root.open().expect("format version 4 opens") {
         Admission::Upgraded(Earlier::Version(4), upgrade) => (upgrade.memory, upgrade.uncarried),
         other => panic!("format version 4 is upgraded, got {other:?}"),
     };

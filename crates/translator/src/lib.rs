@@ -8,12 +8,11 @@ use energy_nexus_wire::{
     AnnouncesReadiness, Declared, Framing, OwnedSockets, OwningSockets, Place, PlacedSocket,
     PlacesSocket, Readiness, SocketPathing,
 };
-use meta_signal_energy_nexus::CodexProgram;
 use serde_json::{json, Value};
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use signal_energy_nexus::{
-    Allowed, At, Duration, Expires, Instant, Level, Minutes, Name, Percent, Provider, Reading,
-    Reset, ResetId, ResetStatus, Resets, Used, Window,
+    Allowed, At, CodexProgram, Duration, Expires, Instant, Level, Minutes, Name, Percent, Provider,
+    Reading, Reset, ResetId, ResetStatus, Resets, Used, Window,
 };
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -1090,18 +1089,15 @@ mod tests {
             },
         ))
     }
-    fn program_query() -> meta_signal_energy_nexus::Input {
-        meta_signal_energy_nexus::Input::Configure(meta_signal_energy_nexus::Set::Program(
-            meta_signal_energy_nexus::Program_Data {
-                program: meta_signal_energy_nexus::Program::Flow,
-                path: meta_signal_energy_nexus::Path("/home/li/.local/bin/flow-nexus".into()),
-            },
+    fn codex_program_query() -> meta_signal_energy_nexus::Input {
+        meta_signal_energy_nexus::Input::Configure(meta_signal_energy_nexus::Set::CodexProgram(
+            CodexProgram("/fixture/bin/codex".into()),
         ))
     }
     #[test]
     fn meta_query_text_of_a_reminder_and_a_program() {
         use datom_codec::{Actualizing, Potential};
-        for query in [reminder_query(), program_query()] {
+        for query in [reminder_query(), codex_program_query()] {
             let text = encode(&query);
             println!("meta text: {text}");
             let read = Potential::<meta_signal_energy_nexus::Input>::from(text.as_str())
@@ -1118,12 +1114,12 @@ mod tests {
             reminder_query()
         );
         assert_eq!(
-            typed("Configure.Program.{ Flow /home/li/.local/bin/flow-nexus }").unwrap(),
-            program_query()
+            typed("Configure.CodexProgram./fixture/bin/codex").unwrap(),
+            codex_program_query()
         );
         assert!(
-            typed("Configure.Program.{ Flow { /home/li/.local/bin/flow-nexus } }").is_err(),
-            "the braced path of protos 0.32 no longer reads"
+            typed("Configure.Program.{ Flow /fixture/bin/flow }").is_err(),
+            "the removed Flow setting does not read"
         );
     }
 }

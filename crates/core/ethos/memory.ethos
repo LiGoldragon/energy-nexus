@@ -1,6 +1,5 @@
 Matrix
-[ :signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone ]
-  :meta_signal_energy_nexus:[ CodexProgram ClaudeCredentials ] ]
+[ :signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone CodexProgram ClaudeCredentials ] ]
 [ Memory.{ ⟦ Latest ⟧ History Configuration }              ; the stored root of energy.rkyv, format version 6
   Latest.{ Provider Reading Level }                        ; the latest observation and level for one provider
   History.⟦ Reading ⟧                                      ; every reading, in the order taken

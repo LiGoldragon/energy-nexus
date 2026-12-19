@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-core"
-version = "0.8.1"
+version = "0.9.4"
 edition.workspace=true
 rust-version.workspace=true
 build = "build.rs"
@@ -24,3 +24,4 @@ ethos-zero={git="https://github.com/LiGoldragon/ethos-zero",rev="e6081fccf52a60b
 [dev-dependencies]
 signal-flow.workspace=true
 flow-ethos.workspace=true
+tempfile = "3"

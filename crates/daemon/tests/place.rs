@@ -200,7 +200,7 @@ fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_served() {
     let bytes = std::fs::read(shared.place.memory()).unwrap();
     assert_eq!(&bytes[..8], b"ENXMEMRY");
     assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 6);
-    match Memory::load(&shared.place.memory()).unwrap() {
+    match Memory::admit(&shared.place.memory()).unwrap() {
         Admission::Admitted(memory) => {
             assert_eq!(memory.history().len(), 3);
             assert_eq!(memory.configuration().redeem_expiring.0 .0, 720);
@@ -224,4 +224,22 @@ fn a_daemon_over_a_foreign_memory_does_not_start_and_leaves_it() {
     assert_eq!(std::fs::read(shared.place.memory()).unwrap(), foreign);
     assert_eq!(std::fs::read_dir(&shared.place.runtime).unwrap().count(), 0);
     assert_eq!(std::fs::read_dir(&shared.place.state).unwrap().count(), 1);
+}
+
+#[test]
+fn the_daemon_journals_unreadable_legacy_programs_and_starts() {
+    use energy_nexus_wire::MemoryPathing;
+    use std::io::Read;
+
+    let shared = SharedPlace::declared();
+    let archive = shared.place.translator_memory();
+    std::fs::write(&archive, []).unwrap();
+    let (running, errors) = shared.launch(Stdio::piped());
+    assert!(running.stop().success());
+    let mut report = String::new();
+    errors.unwrap().read_to_string(&mut report).unwrap();
+    assert!(report.contains("legacy Programs not carried:"));
+    assert!(report.contains(archive.to_str().unwrap()));
+    assert!(archive.is_file());
+    assert!(!shared.place.memory().exists());
 }

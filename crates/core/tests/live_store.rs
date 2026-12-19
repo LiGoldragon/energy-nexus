@@ -1,11 +1,32 @@
-//! Opens copies of live `energy.rkyv` files, never a live file: the
-//! directory named by `ENERGY_LIVE_STORES` holds one directory per host,
-//! each with a copy of that host's memory. Every record is read, and the
-//! memory is written back: a current file is written back identical, an
-//! earlier one upgraded and read back as it was carried. Ignored unless run
-//! by hand with the copies at hand.
-use energy_nexus_core::{version2, version3, Configuring, Memory, Remembering, Validating};
-use energy_nexus_wire::{Admission, Persisted, Upgrade};
+//! The directory named by `ENERGY_LIVE_STORES` holds one subdirectory per
+//! host, with copies of `energy.rkyv` and, when present, its companion
+//! `energy-translator.rkyv`. Open the two together in a new scratch place
+//! for each host; never write the supplied copies. Ignored unless run by hand.
+use energy_nexus_core::{
+    version2, version3, Configuring, Memory, OpenedMemory, Programs, ProgramsArchive, Remembering,
+    Validating,
+};
+use energy_nexus_wire::{Admission, Earlier, MemoryPathing, Persisted, Place, PlaceName, Upgrade};
+use std::path::{Path, PathBuf};
+
+fn place(state: PathBuf) -> Place {
+    Place {
+        name: PlaceName("live-copy".into()),
+        runtime: state.clone(),
+        state,
+    }
+}
+
+fn copy(source: &Path, target: &Path) -> Option<Vec<u8>> {
+    match std::fs::read(source) {
+        Ok(bytes) => {
+            std::fs::write(target, &bytes).unwrap();
+            Some(bytes)
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(error) => panic!("read {}: {error}", source.display()),
+    }
+}
 
 #[test]
 #[ignore]
@@ -13,43 +34,81 @@ fn every_live_copy_is_read_whole_and_written_back() {
     let root = std::path::PathBuf::from(
         std::env::var_os("ENERGY_LIVE_STORES").expect("ENERGY_LIVE_STORES names the copies"),
     );
-    let scratch = std::env::temp_dir().join(format!("energy-live-{}", std::process::id()));
-    std::fs::create_dir_all(&scratch).unwrap();
-    let mut hosts: Vec<_> = std::fs::read_dir(&root).unwrap().flatten().collect();
+    let mut hosts: Vec<_> = std::fs::read_dir(&root)
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
     hosts.sort_by_key(|entry| entry.file_name());
     for host in hosts {
-        let copy = host.path().join("energy.rkyv");
-        if !copy.exists() {
-            println!("{}: no energy.rkyv", host.file_name().to_string_lossy());
+        let scratch = tempfile::tempdir().unwrap();
+        let source = place(host.path());
+        let target = place(scratch.path().into());
+        let path = target.memory();
+        let original = copy(&source.memory(), &path);
+        let legacy_path = target.translator_memory();
+        let legacy = copy(&source.translator_memory(), &legacy_path);
+        let label = host.file_name();
+        let label = label.to_string_lossy();
+        if original.is_none() && legacy.is_none() {
+            println!("{label}: no Energy archives");
             continue;
         }
-        let original = std::fs::read(&copy).unwrap();
-        let path = scratch.join(format!("{}.rkyv", host.file_name().to_string_lossy()));
-        std::fs::write(&path, &original).unwrap();
-        let admission = Memory::load(&path).expect("the copy opens");
-        let (memory, how) = match admission {
-            Admission::Admitted(memory) => (memory, "admitted as it is".to_string()),
+        let OpenedMemory {
+            admission,
+            programs_archive,
+        } = Memory::load_at(&target).expect("the copies open together");
+        if !matches!(programs_archive, ProgramsArchive::Absent) {
+            println!("{label}: {programs_archive}");
+        }
+        if matches!(
+            programs_archive,
+            ProgramsArchive::Retirement {
+                outcome: Ok(()),
+                ..
+            }
+        ) {
+            assert!(
+                !legacy_path.exists(),
+                "the Programs source no longer admits"
+            );
+        }
+        let (memory, how, earlier) = match admission {
+            Admission::Admitted(memory) => {
+                let how = if original.is_some() {
+                    "admitted as it is"
+                } else {
+                    "seeded from legacy Programs"
+                };
+                (memory, how.to_string(), None)
+            }
             Admission::Upgraded(earlier, upgrade) => (
                 upgrade.memory,
                 format!(
                     "upgraded from {earlier}, {} uncarried",
                     upgrade.uncarried.len()
                 ),
+                Some(earlier),
             ),
-            Admission::Absent => panic!("the copy is absent"),
+            Admission::Absent => {
+                println!("{label}: no Energy Memory admitted");
+                continue;
+            }
         };
         memory.configuration().validate().expect("its rules hold");
+        let original = original.as_deref().unwrap_or_default();
         // A format version 2 copy: read in the frozen layout on its own, and
         // carried record for record, every target and every reading.
-        if original[8..12] == 2u32.to_le_bytes() {
+        if matches!(earlier, Some(Earlier::Version(2))) {
             let mut archive = rkyv::util::AlignedVec::<16>::new();
             archive.extend_from_slice(&original[20..]);
             let old = rkyv::from_bytes::<version2::Memory, rkyv::rancor::Error>(&archive)
                 .expect("the copy reads in the version 2 layout");
+            let mut old_policy = memory.clone();
+            old_policy.configuration.programs = Programs::UNCONFIGURED;
             assert_eq!(
                 Upgrade::<Memory>::from(old.clone()).memory,
-                memory,
-                "carried whole"
+                old_policy,
+                "carried whole apart from imported Programs"
             );
             assert_eq!(memory.history(), old.history.as_slice());
             assert_eq!(memory.latest_vector, old.latest);
@@ -68,13 +127,18 @@ fn every_live_copy_is_read_whole_and_written_back() {
         // A format version 3 copy: read in the frozen layout on its own; every
         // stored target listed before, and after the upgrade, with what the
         // upgrade said of each.
-        if original[8..12] == 3u32.to_le_bytes() {
+        if matches!(earlier, Some(Earlier::Version(3))) {
             let mut archive = rkyv::util::AlignedVec::<16>::new();
             archive.extend_from_slice(&original[20..]);
             let old = rkyv::from_bytes::<version3::Memory, rkyv::rancor::Error>(&archive)
                 .expect("the copy reads in the version 3 layout");
             let carried = Upgrade::<Memory>::from(old.clone());
-            assert_eq!(carried.memory, memory, "carried whole");
+            let mut old_policy = memory.clone();
+            old_policy.configuration.programs = Programs::UNCONFIGURED;
+            assert_eq!(
+                carried.memory, old_policy,
+                "carried whole apart from imported Programs"
+            );
             assert_eq!(memory.history(), old.history.as_slice());
             assert_eq!(memory.latest_vector, old.latest);
             assert_eq!(
@@ -129,17 +193,17 @@ fn every_live_copy_is_read_whole_and_written_back() {
             .sum();
         println!(
             "{}: {} bytes, {how}; {latest} latest, {} readings ({windows} windows), {} thresholds, {} reminders, {} targets",
-            host.file_name().to_string_lossy(),
+            label,
             original.len(),
             memory.history().len(),
             memory.configuration().threshold_vector.len(),
             memory.configuration().reminder_vector.len(),
             memory.configuration().targets.0.len(),
         );
-        let written = scratch.join("written.rkyv");
+        let written = scratch.path().join("written.rkyv");
         memory.save(&written).expect("written back");
         let rewritten = std::fs::read(&written).unwrap();
-        match Memory::load(&written).expect("the written file opens") {
+        match Memory::admit(&written).expect("the written file opens") {
             Admission::Admitted(reread) => assert_eq!(reread, memory, "read back as written"),
             other => panic!("the written file is current, got {other:?}"),
         }
@@ -161,5 +225,4 @@ fn every_live_copy_is_read_whole_and_written_back() {
             );
         }
     }
-    let _ = std::fs::remove_dir_all(&scratch);
 }
