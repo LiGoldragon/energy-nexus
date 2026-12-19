@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.9.2 — Per-crate Nix builds
+
+Daemon and translator 0.9.2, core 0.8.1, emission 0.9.1; wire unchanged. Energy uses build-base and the committed crate2nix graph. Each crate builds from its own directory, including its Ethos inputs; the daemon's archive test likewise reads its fixture from its own crate. The gate runs the workspace tests and the daemon's normal-dependency boundary, as before, and checks that the generated Cargo graph is current. The default package still provides all five executables. No contract or Memory change.
+
 ## 0.9.1 — Codex fixture follow-up
 
 Daemon and translator 0.9.1. The daemon's first-reading and Flow-return tests use one checked-in Codex fixture with a private log per test. The translator's reap test opens the original child's procfs status file before the call and checks that file, not a newly looked-up PID, after the answer. No contract or Memory change.

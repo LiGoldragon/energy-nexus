@@ -2,6 +2,12 @@
 
 Energy Nexus reads Claude and Codex quota usage on events, levels the typed readings, retains history across restarts, pushes level changes, sends configured reminders through Flow, compares each provider with its pace target, and applies the Codex reset rule.
 
+The Nix default package contains all five executables. Build-base builds each
+crate separately; `checks.<system>.default` runs the test and dependency gates
+and checks the committed `Cargo.nix`. After changing a manifest or `Cargo.lock`,
+regenerate `Cargo.nix` and `crate-hashes.json` with the pinned generator:
+`nix develop -c crate2nix generate`.
+
 The processes stay separated:
 
 - `energy-nexus-daemon` owns typed Memory, Operation, public Signal, and meta Signal.

@@ -10,7 +10,7 @@ pub use generated::emission::*;
 pub use generated::emission_signal::*;
 
 /// The authored Signal over the emission socket.
-pub const ETHOS: &str = include_str!("../../../ethos/emission_signal.ethos");
+pub const ETHOS: &str = include_str!("../ethos/emission_signal.ethos");
 impl signal::Contracted for Input {
     const CONTRACT_SOURCE: &'static str = ETHOS;
 }

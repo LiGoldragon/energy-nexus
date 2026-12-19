@@ -32,6 +32,8 @@ through the flake check `test` with `-L`; each test printed its file in hex, cop
   RedeemExpiring 720, RedeemUsedAtLeast 3, Target Codex SpendBy 1762450320 and WindowTarget Claude
   FableWeek Even, after three readings: Claude (Session, Week, FableWeek), Codex allowed with two
   resets, and Codex not allowed (Out).
+  The daemon keeps the same immutable fixture in its own `tests/fixtures/`
+  so that its test checks the startup journal without reading a sibling crate.
 - `energy-translator-e5722529.rkyv`, 157 bytes, sha256
   bc0b57c6d6140a49431161bf798be37de030db0deddda1367cac1fe4191d6270: `rkyv::to_bytes` of
   `Programs`, the call e5722529's `Translator::configure` writes the file with, holding the three
