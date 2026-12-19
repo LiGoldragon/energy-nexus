@@ -1,5 +1,15 @@
 # Upgrades
 
+## 0.9.9 — Repaired legacy Programs can be carried on startup
+
+When a legacy Programs archive becomes readable and current Memory has no
+provider paths, the daemon saves those paths into Memory before retiring the
+archive. A failed save leaves both files in place. Existing provider
+configuration still takes precedence. The place tests now use the same
+daemon owner and event timeout as the other daemon integration tests, so
+they also kill and reap the child on unwind. No contract or Memory format
+change.
+
 ## 0.9.8 — The fixture crate joins the gate, not the default package
 
 The shared Memory fixture now inherits the workspace's edition and Rust

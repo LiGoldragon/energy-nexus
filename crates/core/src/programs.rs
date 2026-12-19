@@ -1,5 +1,5 @@
-//! At the format-6 boundary, the Nexus reads the retired translator archive
-//! and admits both stores in one commit before retiring the old source.
+//! At startup, the Nexus carries the legacy translator archive into Memory
+//! before retiring it, unless current Memory already holds the settings.
 use std::path::{Path, PathBuf};
 
 use super::{Memory, Programs};
@@ -77,9 +77,9 @@ impl Programs {
 }
 
 impl Memory {
-    /// Open the only active Memory at this place. A format-6 file is already
-    /// authoritative. Otherwise the old settings stay available for a retry
-    /// if admission or the combined save fails.
+    /// Open the only active Memory at this place. Configured Programs in
+    /// current Memory take precedence. Otherwise a readable legacy archive
+    /// is saved into Memory before it is retired.
     pub fn load_at(place: &Place) -> Result<OpenedMemory, MemoryRefusal> {
         let path = place.memory();
         let mut admission = Self::admit(&path)?;
@@ -90,17 +90,27 @@ impl Memory {
         };
         let readable = programs.is_some();
         let disposition = match &mut admission {
-            Admission::Admitted(_) => ArchiveDisposition::Superseded,
+            Admission::Admitted(memory)
+                if memory.configuration.programs != Programs::UNCONFIGURED =>
+            {
+                ArchiveDisposition::Superseded
+            }
+            Admission::Admitted(memory) => {
+                if let Some(programs) = programs {
+                    memory.save_programs(programs, &path)?;
+                }
+                ArchiveDisposition::Carried
+            }
             Admission::Upgraded(_, upgrade) => {
-                upgrade.memory.configuration.programs = programs.unwrap_or(Programs::UNCONFIGURED);
-                upgrade.memory.save(&path)?;
+                upgrade
+                    .memory
+                    .save_programs(programs.unwrap_or(Programs::UNCONFIGURED), &path)?;
                 ArchiveDisposition::Carried
             }
             Admission::Absent => {
                 if let Some(programs) = programs {
                     let mut memory = Self::default();
-                    memory.configuration.programs = programs;
-                    memory.save(&path)?;
+                    memory.save_programs(programs, &path)?;
                     admission = Admission::Admitted(memory);
                 }
                 ArchiveDisposition::Carried
@@ -115,6 +125,11 @@ impl Memory {
             admission,
             programs_archive,
         })
+    }
+
+    fn save_programs(&mut self, programs: Programs, path: &Path) -> Result<(), MemoryRefusal> {
+        self.configuration.programs = programs;
+        self.save(path)
     }
 }
 

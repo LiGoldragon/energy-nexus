@@ -60,6 +60,15 @@ const VERSION_FIVE: &[u8] = include_bytes!("fixtures/energy-v5-c827bd9.rkyv");
 const PROGRAMS_V1: &[u8] = include_bytes!("fixtures/energy-translator-v1-c827bd9.rkyv");
 const PROGRAMS_BARE: &[u8] = include_bytes!("fixtures/energy-translator-e5722529.rkyv");
 
+fn enveloped_programs() -> Programs {
+    Programs {
+        codex_program_option: Some(CodexProgram("/fixture/bin/codex".into())),
+        claude_credentials_option: Some(ClaudeCredentials(
+            "/fixture/claude-credentials.json".into(),
+        )),
+    }
+}
+
 #[test]
 fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
     let root = Root::new("programs-v1");
@@ -91,15 +100,7 @@ fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
         reminder.recipient.0.domain,
         flow_ethos::OpenEnum::named("energyNexus", ()).unwrap()
     );
-    assert_eq!(
-        memory.configuration.programs,
-        energy_nexus_core::Programs {
-            codex_program_option: Some(CodexProgram("/fixture/bin/codex".into())),
-            claude_credentials_option: Some(ClaudeCredentials(
-                "/fixture/claude-credentials.json".into()
-            )),
-        }
-    );
+    assert_eq!(memory.configuration.programs, enveloped_programs());
     assert!(!place.translator_memory().exists());
     memory
         .configure(
@@ -199,6 +200,53 @@ fn an_unreadable_programs_archive_does_not_prevent_start_or_upgrade() {
         std::fs::read(place.translator_memory()).unwrap(),
         b"not an archive"
     );
+}
+
+#[test]
+fn a_repaired_programs_archive_is_carried_into_unconfigured_current_memory() {
+    let root = Root::new("programs-repaired");
+    let place = root.place();
+    let archive = place.translator_memory();
+    std::fs::write(place.memory(), VERSION_FIVE).unwrap();
+    std::fs::write(&archive, b"not an archive").unwrap();
+    let OpenedMemory {
+        admission: Admission::Upgraded(Earlier::Version(5), upgrade),
+        programs_archive: ProgramsArchive::Unreadable(_),
+    } = Memory::load_at(&place).unwrap()
+    else {
+        panic!("format 5 should upgrade without the unreadable Programs");
+    };
+    let mut expected = upgrade.memory;
+    assert_eq!(expected.configuration.programs, Programs::UNCONFIGURED);
+    let before_repair = std::fs::read(place.memory()).unwrap();
+    std::fs::write(&archive, PROGRAMS_V1).unwrap();
+
+    let blocked = place.memory().with_extension("new");
+    std::fs::create_dir(&blocked).unwrap();
+    assert!(matches!(
+        Memory::load_at(&place),
+        Err(MemoryRefusal::Write { .. })
+    ));
+    assert_eq!(std::fs::read(place.memory()).unwrap(), before_repair);
+    assert_eq!(std::fs::read(&archive).unwrap(), PROGRAMS_V1);
+    std::fs::remove_dir(&blocked).unwrap();
+
+    expected.configuration.programs = enveloped_programs();
+    let opened = Memory::load_at(&place).unwrap();
+    assert!(matches!(opened.admission, Admission::Admitted(saved) if saved == expected));
+    assert!(matches!(
+        opened.programs_archive,
+        ProgramsArchive::Retirement {
+            disposition: ArchiveDisposition::Carried,
+            outcome: Ok(()),
+            ..
+        }
+    ));
+    assert!(!archive.exists());
+    assert!(matches!(
+        Memory::admit(&place.memory()).unwrap(),
+        Admission::Admitted(saved) if saved == expected
+    ));
 }
 
 #[test]

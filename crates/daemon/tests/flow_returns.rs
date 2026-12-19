@@ -19,10 +19,9 @@ use std::io::{Read, Write};
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::process::{Command, Stdio};
 use std::sync::mpsc;
-use std::time::Duration;
+use support::EVENT_WAIT;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_energy-nexus-daemon");
-const EVENT_WAIT: Duration = Duration::from_secs(60);
 
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
