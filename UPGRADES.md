@@ -1,5 +1,15 @@
 # Upgrades
 
+## 0.9.11 — Carry missing legacy provider paths independently
+
+A readable legacy Programs archive fills each missing provider path without
+overwriting one already in Memory. It is retired as carried after a
+successful save, or as superseded if it contributed no path. A failed save
+still refuses startup and leaves both files in place. The daemon no longer
+declares the unused test-only `nix` signal feature. Daemon integration tests
+retry interrupted readiness reads within their original timeout. No
+contract or Memory format change.
+
 ## 0.9.10 — The fixture declares itself test-only
 
 The fixture's Cargo manifest now marks it test-only on build-base 0.1.0.

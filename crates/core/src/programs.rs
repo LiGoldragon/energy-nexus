@@ -1,5 +1,5 @@
-//! At startup, the Nexus carries the legacy translator archive into Memory
-//! before retiring it, unless current Memory already holds the settings.
+//! At startup, the Nexus fills missing provider paths from the legacy
+//! translator archive before retiring it. Configured paths are kept.
 use std::path::{Path, PathBuf};
 
 use super::{Memory, Programs};
@@ -74,12 +74,37 @@ impl Programs {
         codex_program_option: None,
         claude_credentials_option: None,
     };
+
+    fn carry_missing(&mut self, legacy: Self) -> ArchiveDisposition {
+        let codex_carried = carry_path(&mut self.codex_program_option, legacy.codex_program_option);
+        let claude_carried = carry_path(
+            &mut self.claude_credentials_option,
+            legacy.claude_credentials_option,
+        );
+        if codex_carried || claude_carried {
+            ArchiveDisposition::Carried
+        } else {
+            ArchiveDisposition::Superseded
+        }
+    }
+}
+
+fn carry_path<ProviderPath>(
+    current: &mut Option<ProviderPath>,
+    legacy: Option<ProviderPath>,
+) -> bool {
+    match (current, legacy) {
+        (current @ None, Some(path)) => {
+            *current = Some(path);
+            true
+        }
+        _ => false,
+    }
 }
 
 impl Memory {
-    /// Open the only active Memory at this place. Configured Programs in
-    /// current Memory take precedence. Otherwise a readable legacy archive
-    /// is saved into Memory before it is retired.
+    /// Open the only active Memory at this place. A readable legacy archive
+    /// fills only missing provider paths. A carry is saved before retirement.
     pub fn load_at(place: &Place) -> Result<OpenedMemory, MemoryRefusal> {
         let path = place.memory();
         let mut admission = Self::admit(&path)?;
@@ -88,48 +113,41 @@ impl Memory {
             Ok(programs) => (programs, ProgramsArchive::Absent),
             Err(refusal) => (None, ProgramsArchive::Unreadable(refusal)),
         };
-        let readable = programs.is_some();
-        let disposition = match &mut admission {
-            Admission::Admitted(memory)
-                if memory.configuration.programs != Programs::UNCONFIGURED =>
-            {
-                ArchiveDisposition::Superseded
-            }
-            Admission::Admitted(memory) => {
-                if let Some(programs) = programs {
-                    memory.save_programs(programs, &path)?;
+        let disposition = match (&mut admission, programs) {
+            (Admission::Admitted(memory), Some(programs)) => {
+                let disposition = memory.configuration.programs.carry_missing(programs);
+                if disposition == ArchiveDisposition::Carried {
+                    memory.save(&path)?;
                 }
-                ArchiveDisposition::Carried
+                Some(disposition)
             }
-            Admission::Upgraded(_, upgrade) => {
-                upgrade
-                    .memory
-                    .save_programs(programs.unwrap_or(Programs::UNCONFIGURED), &path)?;
-                ArchiveDisposition::Carried
+            (Admission::Upgraded(_, upgrade), programs) => {
+                let disposition = programs.map(|programs| {
+                    upgrade
+                        .memory
+                        .configuration
+                        .programs
+                        .carry_missing(programs)
+                });
+                upgrade.memory.save(&path)?;
+                disposition
             }
-            Admission::Absent => {
-                if let Some(programs) = programs {
-                    let mut memory = Self::default();
-                    memory.save_programs(programs, &path)?;
-                    admission = Admission::Admitted(memory);
-                }
-                ArchiveDisposition::Carried
+            (Admission::Absent, Some(programs)) => {
+                let mut memory = Self::default();
+                let disposition = memory.configuration.programs.carry_missing(programs);
+                memory.save(&path)?;
+                admission = Admission::Admitted(memory);
+                Some(disposition)
             }
+            (_, None) => None,
         };
-        let programs_archive = if readable {
+        let programs_archive = disposition.map_or(report, |disposition| {
             ProgramsArchive::retire(archive, disposition)
-        } else {
-            report
-        };
+        });
         Ok(OpenedMemory {
             admission,
             programs_archive,
         })
-    }
-
-    fn save_programs(&mut self, programs: Programs, path: &Path) -> Result<(), MemoryRefusal> {
-        self.configuration.programs = programs;
-        self.save(path)
     }
 }
 

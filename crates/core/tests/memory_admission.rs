@@ -250,6 +250,39 @@ fn a_repaired_programs_archive_is_carried_into_unconfigured_current_memory() {
 }
 
 #[test]
+fn legacy_programs_fill_only_the_missing_path_in_current_memory() {
+    let root = Root::new("programs-partial");
+    let place = root.place();
+    let mut expected = Memory::default();
+    expected
+        .configure(
+            Set::CodexProgram(CodexProgram("/configured/bin/codex".into())),
+            Instant(1_800_000_000),
+        )
+        .unwrap();
+    expected.save(&place.memory()).unwrap();
+    std::fs::write(place.translator_memory(), PROGRAMS_V1).unwrap();
+    expected.configuration.programs.claude_credentials_option =
+        enveloped_programs().claude_credentials_option;
+
+    let opened = Memory::load_at(&place).unwrap();
+    assert!(matches!(
+        opened.programs_archive,
+        ProgramsArchive::Retirement {
+            disposition: ArchiveDisposition::Carried,
+            outcome: Ok(()),
+            ..
+        }
+    ));
+    assert!(matches!(opened.admission, Admission::Admitted(saved) if saved == expected));
+    assert!(!place.translator_memory().exists());
+    assert!(matches!(
+        Memory::admit(&place.memory()).unwrap(),
+        Admission::Admitted(saved) if saved == expected
+    ));
+}
+
+#[test]
 fn a_failed_combined_write_leaves_both_old_sources_until_success() {
     let root = Root::new("programs-retry");
     let place = root.place();

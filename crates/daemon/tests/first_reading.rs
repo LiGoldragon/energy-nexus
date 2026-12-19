@@ -136,7 +136,6 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     let notify_directory = tempfile::tempdir().unwrap();
     let notify_path = notify_directory.path().join("notify.sock");
     let notify = UnixDatagram::bind(&notify_path).unwrap();
-    notify.set_read_timeout(Some(EVENT_WAIT)).unwrap();
     let daemon = support::DaemonProcess::spawn(
         Command::new(DAEMON)
             .arg(&place.name.0)
@@ -145,9 +144,7 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
             .env("NOTIFY_SOCKET", &notify_path)
             .stdin(Stdio::null()),
     );
-    let mut message = [0u8; 64];
-    let length = notify.recv(&mut message).unwrap();
-    assert_eq!(&message[..length], b"READY=1");
+    support::wait_for_readiness(&notify);
 
     // The text translator relays both settings to the daemon's meta socket.
     let configure = |request: &str| {

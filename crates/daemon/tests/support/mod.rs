@@ -7,12 +7,40 @@ use rustix::event::{poll, PollFd, PollFlags, Timespec};
 use rustix::fd::OwnedFd;
 use rustix::process::{pidfd_open, pidfd_send_signal, Pid, PidfdFlags, Signal};
 use std::ffi::OsString;
+use std::io;
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::net::UnixDatagram;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, ExitStatus};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub const EVENT_WAIT: Duration = Duration::from_secs(60);
+
+pub fn wait_for_readiness(notify: &UnixDatagram) {
+    let mut message = [0_u8; 64];
+    let length = receive_notify_datagram(notify, &mut message, UnixDatagram::recv)
+        .expect("the daemon announced no readiness");
+    assert_eq!(&message[..length], b"READY=1");
+}
+
+pub(super) fn receive_notify_datagram(
+    notify: &UnixDatagram,
+    message: &mut [u8],
+    mut receive: impl FnMut(&UnixDatagram, &mut [u8]) -> io::Result<usize>,
+) -> io::Result<usize> {
+    let started = Instant::now();
+    loop {
+        let remaining = EVENT_WAIT.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        notify.set_read_timeout(Some(remaining))?;
+        match receive(notify, message) {
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            result => return result,
+        }
+    }
+}
 
 /// Owns the daemon until it has exited and been reaped, even during unwind.
 pub struct DaemonProcess(Child);

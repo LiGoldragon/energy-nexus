@@ -160,7 +160,6 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
     let notify_directory = tempfile::tempdir().unwrap();
     let notify_path = notify_directory.path().join("notify.sock");
     let notify = UnixDatagram::bind(&notify_path).unwrap();
-    notify.set_read_timeout(Some(EVENT_WAIT)).unwrap();
     let mut daemon = support::DaemonProcess::spawn(
         Command::new(DAEMON)
             .arg(&place.name.0)
@@ -169,9 +168,7 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
             .env("NOTIFY_SOCKET", &notify_path)
             .stdin(Stdio::null()),
     );
-    let mut message = [0u8; 64];
-    let length = notify.recv(&mut message).unwrap();
-    assert_eq!(&message[..length], b"READY=1");
+    support::wait_for_readiness(&notify);
 
     let mut changes = UnixStream::connect(place.public()).unwrap();
     changes.set_read_timeout(Some(EVENT_WAIT)).unwrap();
