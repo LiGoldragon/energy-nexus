@@ -820,10 +820,6 @@ fn fault_notice(provider: &Provider) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// Held by each test that writes a fixture program and runs it: a
-    /// program another test's fork still holds open for writing cannot be
-    /// executed (ETXTBSY), so no fixture is written while another runs.
-    static FIXTURE_PROGRAM: Mutex<()> = Mutex::new(());
     #[test]
     fn codex_fixture_maps_windows_and_resets() {
         let value = json!({"ordinaryUsageAllowed":false,"rateLimits":{"primary":{"usedPercent":8,"resetsAt":20,"windowDurationMins":300},"secondary":{"usedPercent":34,"resetsAt":30,"windowDurationMins":10080}},"rateLimitResetCredits":{"credits":[{"id":"rc_1","status":"available","expiresAt":40}]}});
@@ -1120,29 +1116,11 @@ mod tests {
     }
     #[test]
     fn codex_app_server_is_reaped_after_its_answer() {
-        use std::os::unix::fs::PermissionsExt;
-        let _program = FIXTURE_PROGRAM
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let directory = tempfile::tempdir().unwrap();
-        let pid = directory.path().join("app-server.pid");
-        let program = directory.path().join("codex");
-        std::fs::write(
-            &program,
-            format!(
-                r#"#!/bin/sh
-echo $$ > {}
-read a; read b; read c
-printf '%s\n' '{{"jsonrpc":"2.0","id":2,"result":{{"ok":true}}}}'
-sleep 60
-"#,
-                pid.display()
-            ),
-        )
-        .unwrap();
-        let mut permissions = std::fs::metadata(&program).unwrap().permissions();
-        permissions.set_mode(0o700);
-        std::fs::set_permissions(&program, permissions).unwrap();
+        // Execute an existing file: a concurrent fork cannot inherit a
+        // descriptor opened for writing it and cause ETXTBSY at exec.
+        let program = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/codex-app-server.sh");
         let translator = Translator {
             place: Place {
                 name: energy_nexus_wire::PlaceName("test".into()),
@@ -1158,18 +1136,12 @@ sleep 60
         let value = translator
             .codex_call("account/rateLimits/read", json!({}))
             .unwrap();
-        assert_eq!(value, json!({"ok":true}));
-        let child = std::fs::read_to_string(pid).unwrap();
-        let process = std::path::Path::new("/proc").join(child.trim());
-        println!(
-            "app-server {} after the call: {}",
-            child.trim(),
-            process.exists()
-        );
-        assert!(
-            !process.exists(),
-            "the app-server is reaped, no zombie left"
-        );
+        assert_eq!(value["ok"], true);
+        let child = value["pid"]
+            .as_u64()
+            .expect("the app-server reports its PID");
+        let process = std::path::Path::new("/proc").join(child.to_string());
+        assert!(!process.exists(), "app-server {child} was not reaped");
     }
     #[test]
     fn meta_query_text_fixture() {

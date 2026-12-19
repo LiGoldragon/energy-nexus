@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.8.1 — Codex app-server reap fixture
+
+Translator 0.8.1. The test runs a checked-in fixture rather than writing a script it immediately executes. It checks that the answering app-server's PID no longer exists when the call returns. No change to the contracts or Memory.
+
 ## 0.8.0 — Ethos Zero 36 and Flow's train; a recipient is Flow's Faculty; Memory format version 5
 
 Emission 0.8.0, core 0.7.0, daemon 0.8.0, translator 0.8.0, wire 0.5.2. On signal-energy-nexus 0.11.0 (`5ab42b288d28db749c1889f9605e3189b6e51247`) and meta-signal-energy-nexus 0.10.0 (`0856e4df9cf0df7c4355dd4b639d35c02b0e86ef`), their published revisions.
