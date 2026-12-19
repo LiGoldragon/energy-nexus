@@ -1,5 +1,15 @@
 # Upgrades
 
+## 0.9.5 — The gate checks both core builds, formatting and docs
+
+`checks.<system>.default` is the whole gate: core's default and `datom`
+checks both run, the workspace must be formatted, and rustdoc warnings in the
+production libraries are errors. The daemon dependency boundary also rejects
+an incomplete inventory. The unused `checks.test` aggregate is retired.
+
+The core and daemon tests share a dev-only crate holding the one proof-of-concept
+Memory archive. No production behavior, contract, or Memory format changes.
+
 ## 0.9.4 — One first open and typed provider settings
 
 Energy's five crates share version 0.9.4. Set the executable with

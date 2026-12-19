@@ -4,6 +4,7 @@
 //! Every wait here is on an event, READY=1 or the child's exit, and each is
 //! bounded by EVENT_WAIT: a daemon that never announces or never exits fails
 //! the test there.
+use energy_nexus_test_fixtures::PROOF_OF_CONCEPT_MEMORY;
 use energy_nexus_wire::{Place, PlaceName, SocketPathing};
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
@@ -161,10 +162,6 @@ fn a_daemon_whose_place_is_absent_does_not_start_or_make_it() {
     assert!(!Running::started(child).exit().success());
     assert!(!place.runtime.exists());
 }
-
-/// The file energy-nexus e5722529, the proof of concept, wrote as its
-/// Memory (provenance in crates/core/tests/old_archive_provenance.md).
-const PROOF_OF_CONCEPT_MEMORY: &[u8] = include_bytes!("fixtures/energy-e5722529.rkyv");
 
 #[test]
 fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_served() {

@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-daemon"
-version = "0.9.4"
+version = "0.9.5"
 edition.workspace=true
 rust-version.workspace=true
 
@@ -15,6 +15,7 @@ tokio={workspace=true,features=["rt","time","sync","macros"]}
 nix={version="0.30",features=["time"]}
 
 [dev-dependencies]
+energy-nexus-test-fixtures = { path = "../test-fixtures" }
 energy-nexus-translator={path="../translator"}
 signal-flow.workspace=true
 flow-ethos.workspace=true

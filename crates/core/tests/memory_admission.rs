@@ -11,6 +11,7 @@ use energy_nexus_core::{
     Carry, Configuring, Memory, NotCarried, OpenedMemory, Programs, ProgramsArchive,
     RedeemExpiring, RedeemUsedAtLeast, Remembering, UnmappedReminder,
 };
+use energy_nexus_test_fixtures::PROOF_OF_CONCEPT_MEMORY;
 use energy_nexus_wire::{
     Admission, Earlier, MemoryPathing, MemoryRefusal, Persisted, Place, PlaceName,
 };
@@ -230,11 +231,6 @@ const OLD_ARCHIVES: [&str; 4] = [
     "003200000000000000011400000000000000020000000000000000656e657267794e657875730102018b000000f2ffffff030000000000000000000001000000000000000000baffffff00000000b2ffffff000000000500000000000000a2ffffff03000000c0ffffff01000000a0050000000000000100000000000000b4ffffff02000000c0ffffff00000000",
 ];
 
-/// The file energy-nexus e5722529's own `Memory::save` wrote for a Memory
-/// with every field set: two reminders, every setting, three readings
-/// (provenance in old_archive_provenance.md).
-const OLD_FULL: &[u8] = include_bytes!("fixtures/energy-e5722529.rkyv");
-
 fn old_archive(index: usize) -> Vec<u8> {
     OLD_ARCHIVES[index]
         .as_bytes()
@@ -331,8 +327,8 @@ fn the_archive_written_before_the_envelope_is_upgraded_for_every_layer() {
 #[test]
 fn every_reading_and_setting_of_the_proof_of_concept_memory_is_carried() {
     let root = Root::new("full");
-    assert_eq!(OLD_FULL.len(), 617);
-    let (memory, uncarried) = upgraded(&root, OLD_FULL);
+    assert_eq!(PROOF_OF_CONCEPT_MEMORY.len(), 617);
+    let (memory, uncarried) = upgraded(&root, PROOF_OF_CONCEPT_MEMORY);
     // Its Polling 5 is dropped: the current layout has no interval.
     let configuration = memory.configuration();
     assert!(configuration.threshold_vector.contains(&Threshold {
@@ -378,10 +374,13 @@ fn every_reading_and_setting_of_the_proof_of_concept_memory_is_carried() {
 #[test]
 fn an_upgrade_that_cannot_be_written_leaves_the_old_file() {
     let root = Root::new("unwritable");
-    std::fs::write(root.memory(), OLD_FULL).unwrap();
+    std::fs::write(root.memory(), PROOF_OF_CONCEPT_MEMORY).unwrap();
     std::fs::create_dir(root.memory().with_extension("new")).unwrap();
     assert!(matches!(root.open(), Err(MemoryRefusal::Write { .. })));
-    assert_eq!(std::fs::read(root.memory()).unwrap(), OLD_FULL);
+    assert_eq!(
+        std::fs::read(root.memory()).unwrap(),
+        PROOF_OF_CONCEPT_MEMORY
+    );
 }
 
 #[test]

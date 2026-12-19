@@ -29,9 +29,19 @@ let
       );
   };
   names = lib.sort builtins.lessThan (lib.unique (map ({ key }: crates.${key}.crateName) dependencies));
+  required = [
+    "energy-nexus-core"
+    "energy-nexus-emission"
+    "energy-nexus-wire"
+    "signal-energy-nexus"
+    "signal"
+  ];
+  missing = builtins.filter (name: !(builtins.elem name names)) required;
   violations = builtins.filter (name: builtins.any (fragment: lib.hasInfix fragment name) forbidden) names;
   inventory = pkgs.writeText "daemon-tree.txt" (lib.concatLines names);
 in
+assert lib.assertMsg (missing == [ ])
+  "daemon dependency inventory is missing: ${lib.concatStringsSep ", " missing}";
 pkgs.runCommand "energy-nexus-dependency-boundary" { } ''
   ${lib.optionalString (violations != [ ]) ''
     echo "text or JSON dependency reached the Nexus process: ${lib.concatStringsSep ", " violations}" >&2
