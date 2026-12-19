@@ -485,7 +485,7 @@ rec {
       };
       "energy-nexus-daemon" = rec {
         crateName = "energy-nexus-daemon";
-        version = "0.9.2";
+        version = "0.9.3";
         edition = "2021";
         crateBin = [
           {

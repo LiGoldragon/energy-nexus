@@ -1,7 +1,11 @@
 #!/bin/sh
-test "$1" = app-server || exit 1
-read -r initialize && read -r initialized && read -r request || exit 1
 log="$0.log"
+case "$1" in
+    log-path) printf '%s' "$log"; exit ;;
+    app-server) ;;
+    *) exit 1 ;;
+esac
+read -r initialize && read -r initialized && read -r request || exit 1
 if [ -e "$log" ]; then used=97; else used=8; fi
 printf 'read\n' >> "$log"
 resets=$(( $(date +%s) + 3600 ))
