@@ -1,5 +1,11 @@
 # Upgrades
 
+## 0.9.6 — The daemon integration tests always reap their child
+
+The first-reading and Flow-return scenarios own their daemon through shutdown.
+If an assertion unwinds either test, it kills and reaps the daemon instead of
+orphaning it with the output pipe held open. No production change.
+
 ## 0.9.5 — The gate checks both core builds, formatting and docs
 
 `checks.<system>.default` is the whole gate: core's default and `datom`

@@ -11,8 +11,6 @@ use energy_nexus_translator::{Translating, Translator};
 use energy_nexus_wire::{
     Admission, Framing, MemoryPathing, Persisted, Place, PlaceName, SocketPathing,
 };
-use nix::sys::signal::{kill, Signal as Kill};
-use nix::unistd::Pid;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use signal_energy_nexus::{Call, Caller, Input, Output, Provider};
 use std::io::{Read, Write};
@@ -140,15 +138,14 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     let notify_path = notify_directory.path().join("notify.sock");
     let notify = UnixDatagram::bind(&notify_path).unwrap();
     notify.set_read_timeout(Some(EVENT_WAIT)).unwrap();
-    let mut daemon = Command::new(DAEMON)
-        .arg(&place.name.0)
-        .arg(&place.runtime)
-        .arg(&place.state)
-        .env("NOTIFY_SOCKET", &notify_path)
-        .stdin(Stdio::null())
-        .spawn()
-        .unwrap();
-    let pid = Pid::from_raw(daemon.id() as i32);
+    let daemon = support::DaemonProcess::spawn(
+        Command::new(DAEMON)
+            .arg(&place.name.0)
+            .arg(&place.runtime)
+            .arg(&place.state)
+            .env("NOTIFY_SOCKET", &notify_path)
+            .stdin(Stdio::null()),
+    );
     let mut message = [0u8; 64];
     let length = notify.recv(&mut message).unwrap();
     assert_eq!(&message[..length], b"READY=1");
@@ -219,10 +216,5 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     assert!(matches!(response(&mut question), Output::Read(_)));
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "read\n");
 
-    let (exited, exit) = mpsc::channel();
-    std::thread::spawn(move || {
-        let _ = exited.send(daemon.wait().unwrap());
-    });
-    kill(pid, Kill::SIGTERM).unwrap();
-    assert!(exit.recv_timeout(EVENT_WAIT).unwrap().success());
+    assert!(daemon.stop(EVENT_WAIT).success());
 }

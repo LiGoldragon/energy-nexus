@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-daemon"
-version = "0.9.5"
+version = "0.9.6"
 edition.workspace=true
 rust-version.workspace=true
 
@@ -21,5 +21,6 @@ signal-flow.workspace=true
 flow-ethos.workspace=true
 rkyv.workspace=true
 nix={version="0.30",features=["signal"]}
+rustix = { version = "1", features = ["event", "process"] }
 tempfile="3"
 tokio={workspace=true,features=["rt","time","sync","macros","test-util"]}
