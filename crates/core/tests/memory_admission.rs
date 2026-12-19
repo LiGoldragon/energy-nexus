@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use energy_nexus_core::{
     addressed, earlier, unversioned, version1, version2, version3, version4, ArchiveDisposition,
-    Carry, Configuring, Memory, NotCarried, OpenedMemory, Programs, ProgramsArchive,
-    RedeemExpiring, RedeemUsedAtLeast, Remembering, UnmappedReminder,
+    Carry, Configuring, Memory, NotCarried, OpenedMemory, PathDisposition, ProgramPathDispositions,
+    Programs, ProgramsArchive, RedeemExpiring, RedeemUsedAtLeast, Remembering, UnmappedReminder,
 };
 use energy_nexus_test_fixtures::PROOF_OF_CONCEPT_MEMORY;
 use energy_nexus_wire::{
@@ -79,7 +79,11 @@ fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
         admission: Admission::Upgraded(Earlier::Version(5), upgrade),
         programs_archive:
             ProgramsArchive::Retirement {
-                disposition: ArchiveDisposition::Carried,
+                disposition:
+                    ArchiveDisposition::ExistingMemory(ProgramPathDispositions {
+                        codex_program: PathDisposition::Carried(_),
+                        claude_credentials: PathDisposition::Carried(_),
+                    }),
                 outcome: Ok(()),
                 ..
             },
@@ -115,11 +119,22 @@ fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
     assert!(matches!(
         again.programs_archive,
         ProgramsArchive::Retirement {
-            disposition: ArchiveDisposition::Superseded,
+            disposition: ArchiveDisposition::ExistingMemory(ProgramPathDispositions {
+                codex_program: PathDisposition::KeptFromMemory {
+                    archive_value_set_aside: Some(_)
+                },
+                claude_credentials: PathDisposition::KeptFromMemory {
+                    archive_value_set_aside: Some(_)
+                },
+            }),
             outcome: Ok(()),
             ..
         }
     ));
+    assert!(again
+        .programs_archive
+        .to_string()
+        .contains("superseded by current Energy Memory"));
     assert!(!place.translator_memory().exists());
 }
 
@@ -132,7 +147,11 @@ fn bare_programs_can_seed_memory_when_no_provider_reading_has_been_saved() {
         admission: Admission::Admitted(memory),
         programs_archive:
             ProgramsArchive::Retirement {
-                disposition: ArchiveDisposition::Carried,
+                disposition:
+                    ArchiveDisposition::NewMemory(ProgramPathDispositions {
+                        codex_program: PathDisposition::Carried(_),
+                        claude_credentials: PathDisposition::Carried(_),
+                    }),
                 outcome: Ok(()),
                 ..
             },
@@ -237,7 +256,10 @@ fn a_repaired_programs_archive_is_carried_into_unconfigured_current_memory() {
     assert!(matches!(
         opened.programs_archive,
         ProgramsArchive::Retirement {
-            disposition: ArchiveDisposition::Carried,
+            disposition: ArchiveDisposition::ExistingMemory(ProgramPathDispositions {
+                codex_program: PathDisposition::Carried(_),
+                claude_credentials: PathDisposition::Carried(_),
+            }),
             outcome: Ok(()),
             ..
         }
@@ -266,14 +288,33 @@ fn legacy_programs_fill_only_the_missing_path_in_current_memory() {
         enveloped_programs().claude_credentials_option;
 
     let opened = Memory::load_at(&place).unwrap();
-    assert!(matches!(
-        opened.programs_archive,
-        ProgramsArchive::Retirement {
-            disposition: ArchiveDisposition::Carried,
-            outcome: Ok(()),
-            ..
-        }
+    let ProgramsArchive::Retirement {
+        disposition: ArchiveDisposition::ExistingMemory(paths),
+        outcome: Ok(()),
+        ..
+    } = &opened.programs_archive
+    else {
+        panic!("the archive should be retired against existing Memory");
+    };
+    assert_eq!(
+        paths.codex_program,
+        PathDisposition::KeptFromMemory {
+            archive_value_set_aside: enveloped_programs().codex_program_option,
+        },
+    );
+    assert_eq!(
+        paths.claude_credentials,
+        PathDisposition::Carried(enveloped_programs().claude_credentials_option.unwrap()),
+    );
+    let journal = opened.programs_archive.to_string();
+    assert!(journal.contains(
+        r#"Codex program: kept from Energy Memory; archive value "/fixture/bin/codex" set aside"#
     ));
+    assert!(journal.contains(
+        r#"Claude credentials: carried "/fixture/claude-credentials.json" into Energy Memory"#
+    ));
+    assert!(!journal.contains("superseded"));
+    assert!(journal.ends_with("; retired"));
     assert!(matches!(opened.admission, Admission::Admitted(saved) if saved == expected));
     assert!(!place.translator_memory().exists());
     assert!(matches!(

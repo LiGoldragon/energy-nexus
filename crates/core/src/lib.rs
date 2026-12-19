@@ -9,7 +9,9 @@ pub use generated::operation;
 pub use generated::operation::{LevelChange, Old};
 
 mod programs;
-pub use programs::{ArchiveDisposition, OpenedMemory, ProgramsArchive};
+pub use programs::{
+    ArchiveDisposition, OpenedMemory, PathDisposition, ProgramPathDispositions, ProgramsArchive,
+};
 mod usefulness;
 pub use usefulness::{ScheduleChecking, SpanReading, UsefulTime};
 

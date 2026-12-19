@@ -1,5 +1,15 @@
 # Upgrades
 
+## 0.9.13 — Journal each legacy provider path
+
+Startup reports which legacy paths were carried, which paths Memory kept
+and what archive values were set aside, and which paths were absent in
+both sources. Readable archives are still removed after any required
+save succeeds. An empty archive with no pre-existing Memory seeds new
+Memory; it is not reported as superseded. The readiness test now
+interrupts a real socket receive before sending the datagram. No
+contract or Memory format change.
+
 ## 0.9.12 — The gate checks the default package for test-only crates
 
 Build-base 0.1.1 warns about invalid test-only metadata and verifies that

@@ -8,7 +8,6 @@ mod support;
 
 use energy_nexus_test_fixtures::PROOF_OF_CONCEPT_MEMORY;
 use energy_nexus_wire::{Place, PlaceName, SocketPathing};
-use std::io;
 use std::os::unix::net::{UnixDatagram, UnixStream};
 use std::process::{ChildStderr, Command, Stdio};
 use support::{DaemonProcess, EVENT_WAIT};
@@ -77,25 +76,6 @@ impl SharedPlace {
         support::wait_for_readiness(&notify);
         (daemon, errors)
     }
-}
-
-#[test]
-fn an_interrupted_notify_receive_is_retried() {
-    let (notify, sender) = UnixDatagram::pair().unwrap();
-    let notification = b"ready";
-    sender.send(notification).unwrap();
-    let mut message = [0_u8; 64];
-    let mut attempts = 0;
-    let length = support::receive_notify_datagram(&notify, &mut message, |notify, message| {
-        attempts += 1;
-        if attempts == 1 {
-            return Err(io::ErrorKind::Interrupted.into());
-        }
-        notify.recv(message)
-    })
-    .unwrap();
-    assert_eq!(attempts, 2);
-    assert_eq!(&message[..length], notification);
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! At startup, the Nexus fills missing provider paths from the legacy
 //! translator archive before retiring it. Configured paths are kept.
 use std::path::{Path, PathBuf};
+use std::{fmt, io};
 
 use super::{Memory, Programs};
 use energy_nexus_wire::{
@@ -21,20 +22,66 @@ pub enum ProgramsArchive {
     Retirement {
         path: PathBuf,
         disposition: ArchiveDisposition,
-        outcome: std::io::Result<()>,
+        outcome: io::Result<()>,
     },
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ArchiveDisposition {
-    Carried,
-    Superseded,
+    ExistingMemory(ProgramPathDispositions),
+    NewMemory(ProgramPathDispositions),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct ProgramPathDispositions {
+    pub codex_program: PathDisposition<CodexProgram>,
+    pub claude_credentials: PathDisposition<ClaudeCredentials>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PathDisposition<ProviderPath> {
+    Carried(ProviderPath),
+    KeptFromMemory {
+        archive_value_set_aside: Option<ProviderPath>,
+    },
+    AbsentInBoth,
+}
+
+impl ProgramPathDispositions {
+    fn carried_path(&self) -> bool {
+        matches!(self.codex_program, PathDisposition::Carried(_))
+            || matches!(self.claude_credentials, PathDisposition::Carried(_))
+    }
+}
+
+impl<ProviderPath> PathDisposition<ProviderPath> {
+    fn journal(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        name: &str,
+        value: impl Fn(&ProviderPath) -> &str,
+    ) -> fmt::Result {
+        write!(f, "; {name}: ")?;
+        match self {
+            Self::Carried(path) => write!(f, "carried {:?} into Energy Memory", value(path)),
+            Self::KeptFromMemory {
+                archive_value_set_aside,
+            } => {
+                f.write_str("kept from Energy Memory")?;
+                if let Some(path) = archive_value_set_aside {
+                    write!(f, "; archive value {:?} set aside", value(path))?;
+                }
+                Ok(())
+            }
+            Self::AbsentInBoth => f.write_str("absent in both"),
+        }
+    }
 }
 
 impl ProgramsArchive {
     fn retire(path: PathBuf, disposition: ArchiveDisposition) -> Self {
         let outcome = match std::fs::remove_file(&path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
             outcome => outcome,
         };
         Self::Retirement {
@@ -45,8 +92,8 @@ impl ProgramsArchive {
     }
 }
 
-impl std::fmt::Display for ProgramsArchive {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl fmt::Display for ProgramsArchive {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Absent => f.write_str("no legacy Programs archive"),
             Self::Unreadable(refusal) => write!(f, "legacy Programs not carried: {refusal}"),
@@ -55,11 +102,25 @@ impl std::fmt::Display for ProgramsArchive {
                 disposition,
                 outcome,
             } => {
-                let disposition = match disposition {
-                    ArchiveDisposition::Carried => "carried into Energy Memory",
-                    ArchiveDisposition::Superseded => "superseded by current Energy Memory",
+                write!(f, "legacy Programs {}", path.display())?;
+                let paths = match disposition {
+                    ArchiveDisposition::ExistingMemory(paths) => {
+                        if !paths.carried_path() {
+                            f.write_str(": superseded by current Energy Memory")?;
+                        }
+                        paths
+                    }
+                    ArchiveDisposition::NewMemory(paths) => {
+                        f.write_str(": new Energy Memory")?;
+                        paths
+                    }
                 };
-                write!(f, "legacy Programs {}: {disposition}", path.display())?;
+                paths
+                    .codex_program
+                    .journal(f, "Codex program", |path| &path.0)?;
+                paths
+                    .claude_credentials
+                    .journal(f, "Claude credentials", |path| &path.0)?;
                 match outcome {
                     Ok(()) => f.write_str("; retired"),
                     Err(error) => write!(f, "; could not retire: {error}"),
@@ -75,30 +136,30 @@ impl Programs {
         claude_credentials_option: None,
     };
 
-    fn carry_missing(&mut self, legacy: Self) -> ArchiveDisposition {
-        let codex_carried = carry_path(&mut self.codex_program_option, legacy.codex_program_option);
-        let claude_carried = carry_path(
-            &mut self.claude_credentials_option,
-            legacy.claude_credentials_option,
-        );
-        if codex_carried || claude_carried {
-            ArchiveDisposition::Carried
-        } else {
-            ArchiveDisposition::Superseded
+    fn carry_missing(&mut self, legacy: Self) -> ProgramPathDispositions {
+        ProgramPathDispositions {
+            codex_program: carry_path(&mut self.codex_program_option, legacy.codex_program_option),
+            claude_credentials: carry_path(
+                &mut self.claude_credentials_option,
+                legacy.claude_credentials_option,
+            ),
         }
     }
 }
 
-fn carry_path<ProviderPath>(
+fn carry_path<ProviderPath: Clone>(
     current: &mut Option<ProviderPath>,
     legacy: Option<ProviderPath>,
-) -> bool {
+) -> PathDisposition<ProviderPath> {
     match (current, legacy) {
         (current @ None, Some(path)) => {
-            *current = Some(path);
-            true
+            *current = Some(path.clone());
+            PathDisposition::Carried(path)
         }
-        _ => false,
+        (Some(_), archive_value_set_aside) => PathDisposition::KeptFromMemory {
+            archive_value_set_aside,
+        },
+        (None, None) => PathDisposition::AbsentInBoth,
     }
 }
 
@@ -115,14 +176,14 @@ impl Memory {
         };
         let disposition = match (&mut admission, programs) {
             (Admission::Admitted(memory), Some(programs)) => {
-                let disposition = memory.configuration.programs.carry_missing(programs);
-                if disposition == ArchiveDisposition::Carried {
+                let paths = memory.configuration.programs.carry_missing(programs);
+                if paths.carried_path() {
                     memory.save(&path)?;
                 }
-                Some(disposition)
+                Some(ArchiveDisposition::ExistingMemory(paths))
             }
             (Admission::Upgraded(_, upgrade), programs) => {
-                let disposition = programs.map(|programs| {
+                let paths = programs.map(|programs| {
                     upgrade
                         .memory
                         .configuration
@@ -130,14 +191,14 @@ impl Memory {
                         .carry_missing(programs)
                 });
                 upgrade.memory.save(&path)?;
-                disposition
+                paths.map(ArchiveDisposition::ExistingMemory)
             }
             (Admission::Absent, Some(programs)) => {
                 let mut memory = Self::default();
-                let disposition = memory.configuration.programs.carry_missing(programs);
+                let paths = memory.configuration.programs.carry_missing(programs);
                 memory.save(&path)?;
                 admission = Admission::Admitted(memory);
-                Some(disposition)
+                Some(ArchiveDisposition::NewMemory(paths))
             }
             (_, None) => None,
         };
@@ -203,5 +264,73 @@ impl Persisted for LegacyPrograms {
 
     fn validate(&self) -> Result<(), String> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use energy_nexus_wire::PlaceName;
+
+    #[test]
+    fn an_empty_archive_is_retired_without_superseding_absent_memory() {
+        let root = tempfile::tempdir().unwrap();
+        let place = Place {
+            name: PlaceName("test".into()),
+            runtime: root.path().into(),
+            state: root.path().into(),
+        };
+        let archive = place.translator_memory();
+        let empty = LegacyPrograms {
+            codex_program: LegacyPath(None),
+            flow_program: LegacyPath(None),
+            claude_credentials: LegacyPath(None),
+        };
+        empty.save(&archive).unwrap();
+
+        let opened = Memory::load_at(&place).unwrap();
+        assert!(matches!(
+            opened.programs_archive,
+            ProgramsArchive::Retirement {
+                disposition: ArchiveDisposition::NewMemory(ProgramPathDispositions {
+                    codex_program: PathDisposition::AbsentInBoth,
+                    claude_credentials: PathDisposition::AbsentInBoth,
+                }),
+                outcome: Ok(()),
+                ..
+            }
+        ));
+        let journal = opened.programs_archive.to_string();
+        assert!(!journal.contains("superseded"));
+        assert!(
+            journal.contains("Codex program: absent in both; Claude credentials: absent in both")
+        );
+        assert!(!archive.exists());
+
+        let Admission::Admitted(mut memory) = Memory::admit(&place.memory()).unwrap() else {
+            panic!("the new Memory was not saved");
+        };
+        memory.configuration.programs.codex_program_option =
+            Some(CodexProgram("/current/codex".into()));
+        memory.save(&place.memory()).unwrap();
+        empty.save(&archive).unwrap();
+        let opened = Memory::load_at(&place).unwrap();
+        assert!(matches!(
+            opened.programs_archive,
+            ProgramsArchive::Retirement {
+                disposition: ArchiveDisposition::ExistingMemory(ProgramPathDispositions {
+                    codex_program: PathDisposition::KeptFromMemory {
+                        archive_value_set_aside: None
+                    },
+                    claude_credentials: PathDisposition::AbsentInBoth,
+                }),
+                outcome: Ok(()),
+                ..
+            }
+        ));
+        let journal = opened.programs_archive.to_string();
+        assert!(journal.contains("superseded by current Energy Memory"));
+        assert!(!journal.contains("set aside"));
+        assert!(!archive.exists());
     }
 }

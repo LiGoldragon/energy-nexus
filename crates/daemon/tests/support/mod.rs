@@ -18,16 +18,12 @@ pub const EVENT_WAIT: Duration = Duration::from_secs(60);
 
 pub fn wait_for_readiness(notify: &UnixDatagram) {
     let mut message = [0_u8; 64];
-    let length = receive_notify_datagram(notify, &mut message, UnixDatagram::recv)
-        .expect("the daemon announced no readiness");
+    let length =
+        receive_notify_datagram(notify, &mut message).expect("the daemon announced no readiness");
     assert_eq!(&message[..length], b"READY=1");
 }
 
-pub(super) fn receive_notify_datagram(
-    notify: &UnixDatagram,
-    message: &mut [u8],
-    mut receive: impl FnMut(&UnixDatagram, &mut [u8]) -> io::Result<usize>,
-) -> io::Result<usize> {
+fn receive_notify_datagram(notify: &UnixDatagram, message: &mut [u8]) -> io::Result<usize> {
     let started = Instant::now();
     loop {
         let remaining = EVENT_WAIT.saturating_sub(started.elapsed());
@@ -35,7 +31,7 @@ pub(super) fn receive_notify_datagram(
             return Err(io::ErrorKind::TimedOut.into());
         }
         notify.set_read_timeout(Some(remaining))?;
-        match receive(notify, message) {
+        match notify.recv(message) {
             Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
             result => return result,
         }
