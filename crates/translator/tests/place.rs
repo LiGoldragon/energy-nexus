@@ -160,63 +160,15 @@ fn a_translator_whose_place_is_absent_does_not_start_or_make_it() {
     assert!(!place.runtime.exists());
 }
 
-/// The translator memory energy-nexus e5722529, the proof of concept,
-/// wrote: its three configured paths, a bare rkyv archive (provenance in
-/// crates/core/tests/old_archive_provenance.md).
-const PROOF_OF_CONCEPT_MEMORY: &[u8] = include_bytes!("fixtures/energy-translator-e5722529.rkyv");
-
 #[test]
-fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_configured() {
-    use energy_nexus_translator::{ClaudeCredentials, CodexProgram, FlowProgram, Programs};
-    use energy_nexus_wire::{Admission, Framing, MemoryPathing, Persisted};
+fn the_translator_does_not_open_its_retired_memory() {
+    use energy_nexus_wire::MemoryPathing;
     let shared = SharedPlace::declared();
-    // activation-places.md step 3: translator.rkyv moved to <State>/energy-translator.rkyv
     let path = shared.place.translator_memory();
-    std::fs::write(&path, PROOF_OF_CONCEPT_MEMORY).unwrap();
+    let contents = b"a file that is not an archive";
+    std::fs::write(&path, contents).unwrap();
     let running = shared.start();
-    let read = || match Programs::load(&path).unwrap() {
-        Admission::Admitted(programs) => programs,
-        other => panic!("the translator memory is current, got {other:?}"),
-    };
-    assert_eq!(&std::fs::read(&path).unwrap()[..8], b"ENXTRNSL");
-    assert_eq!(
-        read(),
-        Programs {
-            codex_program: CodexProgram(Some(
-                "/nix/store/1q41fx3vb1hqzdgkr0nk5b0pc4jvyhl1-codex-0.166.0/bin/codex".into()
-            )),
-            flow_program: FlowProgram(Some("/home/li/.local/bin/flow-0.51".into())),
-            claude_credentials: ClaudeCredentials(Some(
-                "/home/li/.claude/.credentials.json".into()
-            )),
-        }
-    );
-    // A program configured, as energy-nexus-meta sends it (activation-places.md
-    // step 6 set the Flow program, which reminders no longer use: they reach
-    // Flow on its socket as Signal).
-    use datom_codec::Datomizable;
-    use protos::{Protosizable, Textualizable};
-    let set = meta_signal_energy_nexus::Set::Program(meta_signal_energy_nexus::Program_Data {
-        program: meta_signal_energy_nexus::Program::Codex,
-        path: meta_signal_energy_nexus::Path("/home/li/.nix-profile/bin/codex".into()),
-    });
-    let text = meta_signal_energy_nexus::Input::Configure(set.clone())
-        .datomize(Vec::new())
-        .protosize()
-        .textualize();
-    println!("configure text: {text}");
-    let mut meta = UnixStream::connect(shared.place.meta_translator()).unwrap();
-    meta.write_frame(text.as_bytes()).unwrap();
-    let answer = String::from_utf8(meta.read_frame().unwrap()).unwrap();
-    let configured = meta_signal_energy_nexus::Output::Configured(set)
-        .datomize(Vec::new())
-        .protosize()
-        .textualize();
-    assert_eq!(answer, configured);
-    assert_eq!(
-        read().codex_program.0.as_deref(),
-        Some("/home/li/.nix-profile/bin/codex")
-    );
+    assert_eq!(std::fs::read(&path).unwrap(), contents);
     assert!(running.stop().success());
 }
 

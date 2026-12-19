@@ -8,11 +8,12 @@ pub use generated::memory::*;
 pub use generated::operation;
 pub use generated::operation::{LevelChange, Old};
 
+mod programs;
 mod usefulness;
 pub use usefulness::{ScheduleChecking, SpanReading, UsefulTime};
 
 use energy_nexus_wire::{Earlier, Envelope, Persisted, Upgrade};
-use meta_signal_energy_nexus::{ConfigureRefused, ProviderTarget, Set};
+use meta_signal_energy_nexus::{CodexProgram, ConfigureRefused, Program, ProviderTarget, Set};
 use signal_energy_nexus::{
     Baseline, Expected, Hours, HoursLeft, Instant, Left, Level, Minutes, Name, Pace, PerUsefulHour,
     Percent, Provider, Reading, Recipient, Reminder, Reset, ResetStatus, Standing, Target,
@@ -59,6 +60,7 @@ impl Default for Configuration {
             override_vector: Vec::new(),
             baseline: Baseline(Percent(100)),
             time_zone_option: None,
+            programs: Programs::UNCONFIGURED,
         }
     }
 }
@@ -152,7 +154,8 @@ impl OwnerZone for Configuration {
     }
 }
 
-/// The daemon's Memory, `energy.rkyv`, under its envelope. Version 5 holds a
+/// The Nexus's Memory, `energy.rkyv`, under its envelope. Version 6 adds
+/// Programs to the configuration. Version 5 holds a
 /// reminder's recipient as Flow's `Faculty`; version 4 held it as the
 /// three-field address, which names no faculty, so a reminder of version 4 is
 /// not carried. Version 4 also held a `SpendBy` target as the hours before
@@ -162,9 +165,9 @@ impl OwnerZone for Configuration {
 impl Persisted for Memory {
     const ENVELOPE: Envelope = Envelope {
         magic: *b"ENXMEMRY",
-        version: 5,
+        version: 6,
     };
-    const EARLIER_VERSIONS: &'static [u32] = &[1, 2, 3, 4];
+    const EARLIER_VERSIONS: &'static [u32] = &[1, 2, 3, 4, 5];
     type Uncarried = NotCarried;
     fn from_archive(archive: &[u8]) -> Result<Self, String> {
         rkyv::from_bytes::<Self, rkyv::rancor::Error>(archive).map_err(|error| error.to_string())
@@ -193,6 +196,11 @@ impl Persisted for Memory {
             }
             Earlier::Version(4) => {
                 rkyv::from_bytes::<version4::Memory, rkyv::rancor::Error>(archive)
+                    .map(Upgrade::from)
+                    .map_err(|error| error.to_string())
+            }
+            Earlier::Version(5) => {
+                rkyv::from_bytes::<version5::Memory, rkyv::rancor::Error>(archive)
                     .map(Upgrade::from)
                     .map_err(|error| error.to_string())
             }
@@ -671,6 +679,7 @@ pub mod version3 {
                     override_vector: configuration.overrides,
                     baseline: configuration.baseline,
                     time_zone_option: configuration.time_zone,
+                    programs: super::Programs::UNCONFIGURED,
                 },
             };
             Self { memory, uncarried }
@@ -730,9 +739,61 @@ pub mod version4 {
                     override_vector: configuration.override_vector,
                     baseline: configuration.baseline,
                     time_zone_option: configuration.time_zone_option,
+                    programs: super::Programs::UNCONFIGURED,
                 },
             };
             Self { memory, uncarried }
+        }
+    }
+}
+
+/// Version 5's faculty reminders and policy, frozen before Programs moved in.
+mod version5 {
+    use super::{History, Latest, RedeemExpiring, RedeemUsedAtLeast, Schedule, Targets};
+    use signal_energy_nexus::{Baseline, Override, Reminder, Threshold, TimeZone};
+
+    #[derive(rkyv::Archive, rkyv::Deserialize)]
+    pub struct Memory {
+        pub latest_vector: Vec<Latest>,
+        pub history: History,
+        pub configuration: Configuration,
+    }
+
+    #[derive(rkyv::Archive, rkyv::Deserialize)]
+    pub struct Configuration {
+        pub threshold_vector: Vec<Threshold>,
+        pub reminder_vector: Vec<Reminder>,
+        pub redeem_expiring: RedeemExpiring,
+        pub redeem_used_at_least: RedeemUsedAtLeast,
+        pub targets: Targets,
+        pub schedule: Schedule,
+        pub override_vector: Vec<Override>,
+        pub baseline: Baseline,
+        pub time_zone_option: Option<TimeZone>,
+    }
+
+    impl From<Memory> for super::Upgrade<super::Memory> {
+        fn from(old: Memory) -> Self {
+            let configuration = old.configuration;
+            Self {
+                memory: super::Memory {
+                    latest_vector: old.latest_vector,
+                    history: old.history,
+                    configuration: super::Configuration {
+                        threshold_vector: configuration.threshold_vector,
+                        reminder_vector: configuration.reminder_vector,
+                        redeem_expiring: configuration.redeem_expiring,
+                        redeem_used_at_least: configuration.redeem_used_at_least,
+                        targets: configuration.targets,
+                        schedule: configuration.schedule,
+                        override_vector: configuration.override_vector,
+                        baseline: configuration.baseline,
+                        time_zone_option: configuration.time_zone_option,
+                        programs: super::Programs::UNCONFIGURED,
+                    },
+                },
+                uncarried: Vec::new(),
+            }
         }
     }
 }
@@ -1152,8 +1213,20 @@ impl Configuring for Memory {
                 .retain(|known| known != &value),
             Set::Baseline(value) => self.configuration.baseline = value,
             Set::TimeZone(value) => self.configuration.time_zone_option = Some(value),
-            Set::Program(_) | Set::Credentials(_) => {
-                return Err(rule("translator configuration belongs to the translator"))
+            Set::Program(value) => match value.program {
+                Program::Codex => {
+                    self.configuration.programs.codex_program_option =
+                        Some(CodexProgram(value.path.0));
+                }
+                Program::Flow => {
+                    return Err(rule(
+                        "no Flow program is used: reminders reach the Flow Nexus on \
+                         its socket at the place, as Signal",
+                    ));
+                }
+            },
+            Set::Credentials(path) => {
+                self.configuration.programs.claude_credentials_option = Some(path)
             }
         }
         if schedule_changes {

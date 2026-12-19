@@ -6,8 +6,11 @@
 //! end, as the first opening did. A fake Flow plays both Flows, placing its
 //! socket as every Nexus at a place does, and a fake Codex answers the
 //! readings; every wait is on an event and bounded by EVENT_WAIT.
-use energy_nexus_translator::{Programs, Translating, Translator};
-use energy_nexus_wire::{Framing, Place, PlaceName, PlacedSocket, PlacesSocket, SocketPathing};
+use energy_nexus_core::Memory;
+use energy_nexus_translator::{Translating, Translator};
+use energy_nexus_wire::{
+    Framing, MemoryPathing, Persisted, Place, PlaceName, PlacedSocket, PlacesSocket, SocketPathing,
+};
 use nix::sys::signal::{kill, Signal as Kill};
 use nix::unistd::Pid;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
@@ -16,7 +19,7 @@ use std::io::{Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::mpsc;
 use std::time::Duration;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_energy-nexus-daemon");
@@ -162,6 +165,11 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
     std::fs::create_dir(&place.state).unwrap();
     let log = directory.path().join("codex.log");
     let codex = fake_codex(directory.path(), &log);
+    let mut memory = Memory::default();
+    memory.configuration.programs.codex_program_option = Some(
+        meta_signal_energy_nexus::CodexProgram(codex.to_str().unwrap().into()),
+    );
+    memory.save(&place.memory()).unwrap();
     let socket = place.runtime.join("flow.sock");
 
     // Flow at the place, then the translator, then the daemon, as their
@@ -169,12 +177,6 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
     let first = flow_binds(&socket);
     let translator = Translator {
         place: place.clone(),
-        programs: Arc::new(Mutex::new(Programs {
-            codex_program: energy_nexus_translator::CodexProgram(Some(
-                codex.to_str().unwrap().into(),
-            )),
-            ..Programs::default()
-        })),
         greeting_wait: energy_nexus_translator::flow::GreetingWait::default(),
     };
     let listening = translator.bind().unwrap();

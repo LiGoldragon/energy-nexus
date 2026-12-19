@@ -1,8 +1,8 @@
 //! Memory is read through its envelope. Only a missing entry makes a memory
 //! new; the archive written before the envelope and an envelope of format
-//! version 1, 2, 3 or 4 are upgraded on open; a damaged or foreign file is
-//! refused and left as it is. A reminder of any earlier format is not
-//! carried: its recipient is no Flow faculty.
+//! versions 1 through 5 are upgraded on open; a damaged or foreign file is
+//! refused and left as it is. Only format 5 already names a Flow faculty
+//! and can carry its reminders.
 
 use std::path::{Path, PathBuf};
 
@@ -10,8 +10,10 @@ use energy_nexus_core::{
     addressed, earlier, unversioned, version1, version2, version3, version4, Carry, Configuring,
     Memory, NotCarried, RedeemExpiring, RedeemUsedAtLeast, Remembering, UnmappedReminder,
 };
-use energy_nexus_wire::{Admission, Earlier, MemoryRefusal, Persisted};
-use meta_signal_energy_nexus::ProviderTarget;
+use energy_nexus_wire::{
+    Admission, Earlier, MemoryPathing, MemoryRefusal, Persisted, Place, PlaceName,
+};
+use meta_signal_energy_nexus::{ClaudeCredentials, CodexProgram, ProviderTarget, Set};
 use signal_energy_nexus::{Instant, Level, Minutes, Name, Percent, Provider, Target, Threshold};
 
 struct Root(PathBuf);
@@ -27,6 +29,13 @@ impl Root {
     fn memory(&self) -> PathBuf {
         self.0.join("energy.rkyv")
     }
+    fn place(&self) -> Place {
+        Place {
+            name: PlaceName("test".into()),
+            runtime: self.0.clone(),
+            state: self.0.clone(),
+        }
+    }
 }
 
 impl Drop for Root {
@@ -37,6 +46,124 @@ impl Drop for Root {
         );
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+const VERSION_FIVE: &[u8] = include_bytes!("fixtures/energy-v5-c827bd9.rkyv");
+const PROGRAMS_V1: &[u8] = include_bytes!("fixtures/energy-translator-v1-c827bd9.rkyv");
+const PROGRAMS_BARE: &[u8] = include_bytes!("fixtures/energy-translator-e5722529.rkyv");
+
+#[test]
+fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
+    let root = Root::new("programs-v1");
+    let place = root.place();
+    std::fs::write(place.memory(), VERSION_FIVE).unwrap();
+    std::fs::write(place.translator_memory(), PROGRAMS_V1).unwrap();
+    let Admission::Upgraded(Earlier::Version(5), upgrade) = Memory::load_at(&place).unwrap() else {
+        panic!("format 5 must upgrade");
+    };
+    assert!(upgrade.uncarried.is_empty());
+    let mut memory = upgrade.memory;
+    assert_eq!(memory.history().len(), 1);
+    assert_eq!(memory.history()[0].at.0, Instant(1_800_000_000));
+    assert_eq!(memory.configuration.baseline.0, Percent(87));
+    let [reminder] = memory.configuration.reminder_vector.as_slice() else {
+        panic!("the faculty reminder must be carried");
+    };
+    assert_eq!(reminder.recipient.0.role, flow_ethos::Role::Code);
+    assert_eq!(
+        reminder.recipient.0.domain,
+        flow_ethos::OpenEnum::named("energyNexus", ()).unwrap()
+    );
+    assert_eq!(
+        memory.configuration.programs,
+        energy_nexus_core::Programs {
+            codex_program_option: Some(CodexProgram("/fixture/bin/codex".into())),
+            claude_credentials_option: Some(ClaudeCredentials(
+                "/fixture/claude-credentials.json".into()
+            )),
+        }
+    );
+    assert_eq!(
+        std::fs::read(place.translator_memory()).unwrap(),
+        PROGRAMS_V1
+    );
+    memory
+        .configure(
+            Set::Credentials(ClaudeCredentials("/fixture/new-credentials".into())),
+            Instant(1_800_000_000),
+        )
+        .unwrap();
+    memory.save(&place.memory()).unwrap();
+    std::fs::write(
+        place.translator_memory(),
+        b"the retired archive is no longer read",
+    )
+    .unwrap();
+    assert!(
+        matches!(Memory::load_at(&place).unwrap(), Admission::Admitted(saved) if saved == memory)
+    );
+}
+
+#[test]
+fn bare_programs_can_seed_memory_when_no_provider_reading_has_been_saved() {
+    let root = Root::new("programs-bare");
+    let place = root.place();
+    std::fs::write(place.translator_memory(), PROGRAMS_BARE).unwrap();
+    let Admission::Admitted(memory) = Memory::load_at(&place).unwrap() else {
+        panic!("the settings need Memory even when no reading has been taken");
+    };
+    assert!(memory.history().is_empty());
+    assert_eq!(
+        memory.configuration.programs.claude_credentials_option,
+        Some(ClaudeCredentials(
+            "/home/li/.claude/.credentials.json".into()
+        ))
+    );
+    assert_eq!(
+        memory.configuration.programs.codex_program_option,
+        Some(CodexProgram(
+            "/nix/store/1q41fx3vb1hqzdgkr0nk5b0pc4jvyhl1-codex-0.166.0/bin/codex".into()
+        ))
+    );
+    assert_eq!(
+        std::fs::read(place.translator_memory()).unwrap(),
+        PROGRAMS_BARE
+    );
+    assert!(
+        matches!(Memory::load_at(&place).unwrap(), Admission::Admitted(saved) if saved == memory)
+    );
+}
+
+#[test]
+fn a_refused_programs_read_or_combined_write_leaves_both_old_sources_intact() {
+    let root = Root::new("programs-retry");
+    let place = root.place();
+    std::fs::write(place.memory(), VERSION_FIVE).unwrap();
+    std::fs::write(place.translator_memory(), b"not an archive").unwrap();
+    assert!(Memory::load_at(&place).is_err());
+    assert_eq!(std::fs::read(place.memory()).unwrap(), VERSION_FIVE);
+    assert_eq!(
+        std::fs::read(place.translator_memory()).unwrap(),
+        b"not an archive"
+    );
+
+    std::fs::write(place.translator_memory(), PROGRAMS_V1).unwrap();
+    let blocked = place.memory().with_extension("new");
+    std::fs::create_dir(&blocked).unwrap();
+    assert!(matches!(
+        Memory::load_at(&place),
+        Err(MemoryRefusal::Write { .. })
+    ));
+    assert_eq!(std::fs::read(place.memory()).unwrap(), VERSION_FIVE);
+    assert_eq!(
+        std::fs::read(place.translator_memory()).unwrap(),
+        PROGRAMS_V1
+    );
+    std::fs::remove_dir(blocked).unwrap();
+    assert!(matches!(
+        Memory::load_at(&place),
+        Ok(Admission::Upgraded(Earlier::Version(5), _))
+    ));
 }
 
 /// The archive energy-nexus e5722529 wrote for a Memory with one reminder
@@ -104,7 +231,7 @@ fn upgraded(root: &Root, bytes: &[u8]) -> (Memory, Vec<NotCarried>) {
 fn written_in_the_envelope(root: &Root, memory: &Memory) {
     let bytes = std::fs::read(root.memory()).unwrap();
     assert_eq!(&bytes[..8], b"ENXMEMRY");
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 5);
+    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 6);
     match Memory::load(&root.memory()).unwrap() {
         Admission::Admitted(reopened) => {
             assert_eq!(reopened.configuration(), memory.configuration());

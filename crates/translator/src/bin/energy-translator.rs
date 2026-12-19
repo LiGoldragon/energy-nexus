@@ -22,15 +22,14 @@ fn main() {
             .unwrap_or_else(|refusal| panic!("greeting wait: {refusal}")),
         None => GreetingWait::default(),
     };
-    Translator::open(
-        Place {
+    Translator {
+        place: Place {
             name: PlaceName(name),
             runtime,
             state,
         },
         greeting_wait,
-    )
-    .expect("open the translator's memory")
+    }
     .serve()
     .expect("serve translator")
 }

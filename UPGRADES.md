@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.9.0 — Programs belong to Nexus Memory (format 6)
+
+Daemon, translator and emission 0.9.0; core 0.8.0, wire unchanged. Pins meta-signal-energy-nexus 0.11.0 (`071820faff9e354516aeb915057ef3440c1a5370`); the ordinary contract is unchanged. Deploy the daemon, translator and clients together.
+
+`Configure.Program.{ Codex <path> }` and `Configure.Credentials.<path>` keep their text forms. The translator forwards both to the daemon's meta socket; only the daemon saves them. Codex rate-limit reads and reset consumption carry the typed `CodexProgram` on each emission, and Claude usage carries `ClaudeCredentials`. When the needed path is absent, the daemon answers as before (the held reading, or the provider down) without emitting a provider call. Reminders still go to Flow over its socket; a Flow program is still refused.
+
+On startup the daemon upgrades `energy.rkyv` to format 6, carrying format 5's readings, levels, settings and faculty reminders. If `energy-translator.rkyv` is present, its Codex and Claude paths are carried in the same save, including when there is no prior `energy.rkyv`. The unused Flow path is not carried. Both the enveloped and bare translator archives are read; the old file is left unchanged and ignored once format 6 exists. A refused read or write leaves the old files in place. The translator itself neither opens nor writes Memory.
+
 ## 0.8.1 — Codex app-server reap fixture
 
 Translator 0.8.1. The test runs a checked-in fixture rather than writing a script it immediately executes. It checks that the answering app-server's PID no longer exists when the call returns. No change to the contracts or Memory.

@@ -120,7 +120,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "energy-nexus-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "datom-codec",
  "energy-nexus-wire",
@@ -135,7 +135,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-daemon"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "energy-nexus-core",
  "energy-nexus-emission",
@@ -154,10 +154,11 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-emission"
-version = "0.8.0"
+version = "0.9.0"
 dependencies = [
  "datom-codec",
  "ethos-zero",
+ "meta-signal-energy-nexus",
  "rkyv",
  "signal",
  "signal-energy-nexus",
@@ -165,7 +166,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-translator"
-version = "0.8.1"
+version = "0.9.0"
 dependencies = [
  "datom-codec",
  "energy-nexus-emission",
@@ -433,8 +434,8 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-energy-nexus"
-version = "0.10.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=0856e4df9cf0df7c4355dd4b639d35c02b0e86ef#0856e4df9cf0df7c4355dd4b639d35c02b0e86ef"
+version = "0.11.0"
+source = "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=071820faff9e354516aeb915057ef3440c1a5370#071820faff9e354516aeb915057ef3440c1a5370"
 dependencies = [
  "datom-codec",
  "ethos-zero",

@@ -13,14 +13,18 @@ extern crate alloc;
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct CodexRateLimits {}
+pub struct CodexRateLimits {
+    pub codex_program: meta_signal_energy_nexus::CodexProgram,
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct ClaudeUsage {}
+pub struct ClaudeUsage {
+    pub claude_credentials: meta_signal_energy_nexus::ClaudeCredentials,
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
@@ -35,6 +39,7 @@ pub struct Idempotency(pub alloc::string::String);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct CodexConsumeReset {
+    pub codex_program: meta_signal_energy_nexus::CodexProgram,
     pub reset_id: signal_energy_nexus::ResetId,
     pub idempotency: Idempotency,
 }
@@ -101,7 +106,6 @@ pub struct Failure {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Cause {
-    Unconfigured,
     CredentialsUnreadable,
     Unreached,
     Refused,

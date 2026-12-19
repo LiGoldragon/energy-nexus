@@ -19,7 +19,7 @@ one offset, 49, the Layer discriminant 0 to 3.
 - layer 2: sha256 bd3370a7273169496efce6dac5ced18d31d5425a2f158a765cf401f5659119b1
 - layer 3: sha256 7377c0595d0ec957c48a36a4d5f0da676d3f79f2cf1b871d2fdff393fb5aec8c
 
-## `fixtures/energy-e5722529.rkyv` and `../../translator/tests/fixtures/energy-translator-e5722529.rkyv`
+## `fixtures/energy-e5722529.rkyv` and `fixtures/energy-translator-e5722529.rkyv`
 
 Made on 2026-11-09 on the remote builder by a clone of e5722529 with two throwaway tests and one
 dev-dependency (signal-flow 74f4dae4 for energy-nexus-core, one line added to Cargo.lock), built
@@ -63,3 +63,16 @@ the file was copied back and the directory removed. It holds four readings (Clau
 twice, one Codex reset credit), every setting (a threshold, redeem settings, a Codex `SpendBy.{ 48 92 }`
 target, a span, an override, a baseline, a zone) and one reminder, `Codex Low { Mind energyNexus Sol }`,
 whose recipient is signal-flow 0.90.0's `Address`.
+
+## `fixtures/energy-v5-c827bd9.rkyv` and `fixtures/energy-translator-v1-c827bd9.rkyv`
+
+Written on Prometheus using `git archive c827bd9` in a temporary directory,
+with `fixtures/write-v5.rs` copied to `crates/daemon/examples/programs-fixture.rs`
+and run as `cargo run --locked -p energy-nexus-daemon --example programs-fixture -- <directory>`.
+This uses the previous daemon's format-5 writer and the previous translator's
+format-1 writer, without reading a live store. The Memory contains a Codex
+reading, an 87% baseline and a faculty reminder; the translator archive
+contains three synthetic paths, including the retired Flow field.
+
+- `energy-v5-c827bd9.rkyv`: sha256 `f74337a61eeb5885a5a4d4ba5fed23b9f96b619f5ba96fdc7c9b150153cf0695`.
+- `energy-translator-v1-c827bd9.rkyv`: sha256 `6cf3a7e4480b69da2d95218b923980035a9b210c63b712374607b3631c11118e`.

@@ -80,4 +80,19 @@ pub struct Configuration {
     pub override_vector: alloc::vec::Vec<signal_energy_nexus::Override>,
     pub baseline: signal_energy_nexus::Baseline,
     pub time_zone_option: core::option::Option<signal_energy_nexus::TimeZone>,
+    pub programs: Programs,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct Programs {
+    pub codex_program_option: core::option::Option<
+        meta_signal_energy_nexus::CodexProgram,
+    >,
+    pub claude_credentials_option: core::option::Option<
+        meta_signal_energy_nexus::ClaudeCredentials,
+    >,
 }

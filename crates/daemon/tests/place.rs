@@ -200,7 +200,7 @@ fn the_proof_of_concept_memory_moved_into_the_place_is_upgraded_and_served() {
     );
     let bytes = std::fs::read(shared.place.memory()).unwrap();
     assert_eq!(&bytes[..8], b"ENXMEMRY");
-    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 5);
+    assert_eq!(u32::from_le_bytes(bytes[8..12].try_into().unwrap()), 6);
     match Memory::load(&shared.place.memory()).unwrap() {
         Admission::Admitted(memory) => {
             assert_eq!(memory.history().len(), 3);

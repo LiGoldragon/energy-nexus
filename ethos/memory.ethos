@@ -1,13 +1,16 @@
 Matrix
-[ :signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone ] ] ; imports the Energy vocabulary
-[ Memory.{ ⟦ Latest ⟧ History Configuration }              ; the stored root of energy.rkyv, format version 5
+[ :signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone ]
+  :meta_signal_energy_nexus:[ CodexProgram ClaudeCredentials ] ]
+[ Memory.{ ⟦ Latest ⟧ History Configuration }              ; the stored root of energy.rkyv, format version 6
   Latest.{ Provider Reading Level }                        ; the latest observation and level for one provider
   History.⟦ Reading ⟧                                      ; every reading, in the order taken
   Configuration.{ ⟦ Threshold ⟧ ⟦ Reminder ⟧ RedeemExpiring.Minutes RedeemUsedAtLeast.Percent Targets.⟦ ProviderTarget ⟧ ; the Nexus policy state, a target for each provider's Week window
                   Schedule.⟦ Span ⟧                        ; the usefulness of the hours of the week, span by span
                   ⟦ Override ⟧                             ; stretches of time whose usefulness is set over the schedule
                   Baseline                                 ; the usefulness of an hour no span names
-                  Option<TimeZone> } ]                     ; the owner's zone; none is the system's
+                  Option<TimeZone>                         ; the owner's zone; none is the system's
+                  Programs }
+  Programs.{ Option<CodexProgram> Option<ClaudeCredentials> } ] ; the configured paths; none until set
 []
 []
 []

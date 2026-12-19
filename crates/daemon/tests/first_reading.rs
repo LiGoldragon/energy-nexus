@@ -4,8 +4,11 @@
 //! provider, is the event of its first reading. A fake Flow answers the
 //! subscription and a fake Codex the reading; every wait is on an event and
 //! bounded by EVENT_WAIT.
-use energy_nexus_translator::{Programs, Translating, Translator};
-use energy_nexus_wire::{Framing, Place, PlaceName, SocketPathing};
+use energy_nexus_core::Memory;
+use energy_nexus_translator::{Translating, Translator};
+use energy_nexus_wire::{
+    Admission, Framing, MemoryPathing, Persisted, Place, PlaceName, SocketPathing,
+};
 use nix::sys::signal::{kill, Signal as Kill};
 use nix::unistd::Pid;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
@@ -13,7 +16,7 @@ use signal_energy_nexus::{Call, Caller, Input, Output, Provider};
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::mpsc;
 use std::time::Duration;
 
 const DAEMON: &str = env!("CARGO_BIN_EXE_energy-nexus-daemon");
@@ -148,12 +151,6 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     // daemon's.
     let translator = Translator {
         place: place.clone(),
-        programs: Arc::new(Mutex::new(Programs {
-            codex_program: energy_nexus_translator::CodexProgram(Some(
-                codex.to_str().unwrap().into(),
-            )),
-            ..Programs::default()
-        })),
         greeting_wait: energy_nexus_translator::flow::GreetingWait::default(),
     };
     let listening = translator.bind().unwrap();
@@ -175,6 +172,39 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     let mut message = [0u8; 64];
     let length = notify.recv(&mut message).unwrap();
     assert_eq!(&message[..length], b"READY=1");
+
+    // The text translator relays both settings to the daemon's meta socket.
+    let configure = |request: &str| {
+        let mut stream = UnixStream::connect(place.meta_translator()).unwrap();
+        stream.set_read_timeout(Some(EVENT_WAIT)).unwrap();
+        stream.write_frame(request.as_bytes()).unwrap();
+        String::from_utf8(stream.read_frame().unwrap()).unwrap()
+    };
+    let codex_path = codex.to_str().unwrap();
+    assert_eq!(
+        configure(&format!("Configure.Program.{{ Codex {codex_path} }}")),
+        format!("Configured.Program.{{ Codex {codex_path} }}"),
+    );
+    let credentials = "/fixture/claude-credentials.json";
+    assert_eq!(
+        configure(&format!("Configure.Credentials.{credentials}")),
+        format!("Configured.Credentials.{credentials}"),
+    );
+    assert!(configure("Configure.Program.{ Flow /fixture/flow }")
+        .starts_with("ConfigureRefused.RuleRefused."));
+    let Admission::Admitted(memory) = Memory::admit(&place.memory()).unwrap() else {
+        panic!("configured settings were not committed to Nexus Memory");
+    };
+    assert_eq!(
+        memory.configuration.programs,
+        energy_nexus_core::Programs {
+            codex_program_option: Some(meta_signal_energy_nexus::CodexProgram(codex_path.into())),
+            claude_credentials_option: Some(meta_signal_energy_nexus::ClaudeCredentials(
+                credentials.into()
+            )),
+        }
+    );
+    assert!(!place.translator_memory().exists());
 
     // The daemon, ready, opened Flow's turn ends through the translator.
     let query = subscription

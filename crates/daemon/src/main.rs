@@ -140,9 +140,23 @@ impl Nexus {
     fn attempt(&mut self, operation: Operation) -> OperationOutcome {
         match operation {
             Operation::Reading(provider) => {
+                let programs = &self.memory.configuration().programs;
                 let emission = match provider {
-                    Provider::Codex => Emission::CodexRateLimits(CodexRateLimits {}),
-                    Provider::Claude => Emission::ClaudeUsage(ClaudeUsage {}),
+                    Provider::Codex => programs.codex_program_option.clone().map(|codex_program| {
+                        Emission::CodexRateLimits(CodexRateLimits { codex_program })
+                    }),
+                    Provider::Claude => {
+                        programs
+                            .claude_credentials_option
+                            .clone()
+                            .map(|claude_credentials| {
+                                Emission::ClaudeUsage(ClaudeUsage { claude_credentials })
+                            })
+                    }
+                };
+                let Some(emission) = emission else {
+                    self.withheld.remove(&provider);
+                    return OperationOutcome::Failed(Refused::ProviderDown(provider));
                 };
                 match self.emit(emission) {
                     Ok(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(
@@ -196,8 +210,18 @@ impl Nexus {
                 let now = WallClock::default().unix_now();
                 match self.memory.redeem_decision(&provider, now) {
                     RedeemDecision::Allowed(reset) => {
+                        let Some(codex_program) = self
+                            .memory
+                            .configuration()
+                            .programs
+                            .codex_program_option
+                            .clone()
+                        else {
+                            return OperationOutcome::Failed(Refused::ProviderDown(provider));
+                        };
                         let key = Idempotency(format!("energy:{}:{}", reset.reset_id.0, now));
                         match self.emit(Emission::CodexConsumeReset(CodexConsumeReset {
+                            codex_program,
                             reset_id: reset.reset_id.clone(),
                             idempotency: key,
                         })) {
@@ -433,7 +457,7 @@ impl Serving for Place {
         self.confirm()?;
         // Memory next: a refused memory means no socket or thread is made.
         let path = self.memory();
-        let admission = Memory::load(&path).map_err(|refusal| {
+        let admission = Memory::load_at(&self).map_err(|refusal| {
             std::io::Error::new(std::io::ErrorKind::InvalidData, refusal.to_string())
         })?;
         if let energy_nexus_wire::Admission::Upgraded(earlier, _) = &admission {
@@ -621,8 +645,17 @@ mod tests {
 
     fn nexus(root: &std::path::Path) -> Nexus {
         std::fs::create_dir_all(root).unwrap();
+        let mut memory = Memory::default();
+        memory.configuration.programs = energy_nexus_core::Programs {
+            codex_program_option: Some(meta_signal_energy_nexus::CodexProgram(
+                "fixture-codex".into(),
+            )),
+            claude_credentials_option: Some(meta_signal_energy_nexus::ClaudeCredentials(
+                "fixture-credentials".into(),
+            )),
+        };
         Nexus {
-            memory: Memory::default(),
+            memory,
             subscribers: Vec::new(),
             withheld: HashMap::new(),
             now: wall_now,
@@ -680,59 +713,107 @@ mod tests {
     /// The translator as the daemon meets it on the emission socket: it counts
     /// each call and answers every one with what the test last set.
     struct Translating {
-        calls: Arc<std::sync::atomic::AtomicUsize>,
+        calls: Arc<Mutex<Vec<Emission>>>,
         answer: Arc<Mutex<ExternalOutcome>>,
-        /// The recipient of each Session-spent fault sent, in order.
-        faults: Arc<Mutex<Vec<(Provider, signal_energy_nexus::Recipient)>>>,
     }
     impl Translating {
         fn at(nexus: &Nexus) -> Self {
             std::fs::create_dir_all(&nexus.place.runtime).unwrap();
             let listener = std::os::unix::net::UnixListener::bind(nexus.place.emission()).unwrap();
-            let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let calls = Arc::new(Mutex::new(Vec::new()));
             let answer = Arc::new(Mutex::new(ExternalOutcome::CodexRateLimitsObserved(
                 Observation::Down(Failure::of(energy_nexus_emission::Cause::Unreached)),
             )));
-            let faults = Arc::new(Mutex::new(Vec::new()));
-            let (counted, answering, told) =
-                (Arc::clone(&calls), Arc::clone(&answer), Arc::clone(&faults));
+            let (recorded, answering) = (Arc::clone(&calls), Arc::clone(&answer));
             std::thread::spawn(move || {
                 for mut stream in listener.incoming().flatten() {
                     let Ok(bytes) = stream.read_frame() else {
                         continue;
                     };
-                    counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let Ok(EmissionInput::Emit(emission)) =
+                        Signal::<EmissionInput>::from(bytes).restore()
+                    else {
+                        continue;
+                    };
                     // A reminder and a fault are delivered; every other call
                     // is answered with what the test set.
-                    let outcome = match Signal::<EmissionInput>::from(bytes).restore() {
-                        Ok(EmissionInput::Emit(Emission::Send(_))) => {
-                            ExternalOutcome::ReminderSent(Delivery::Sent)
-                        }
-                        Ok(EmissionInput::Emit(Emission::SendFault(fault))) => {
-                            told.lock().unwrap().push((fault.provider, fault.recipient));
-                            ExternalOutcome::FaultSent(Delivery::Sent)
-                        }
+                    let outcome = match &emission {
+                        Emission::Send(_) => ExternalOutcome::ReminderSent(Delivery::Sent),
+                        Emission::SendFault(_) => ExternalOutcome::FaultSent(Delivery::Sent),
                         _ => answering.lock().unwrap().clone(),
                     };
+                    recorded.lock().unwrap().push(emission);
                     let signal = EmissionOutput::Emitted(outcome).signalize().unwrap();
                     let _ = stream.write_frame(signal.bytes());
                 }
             });
-            Self {
-                calls,
-                answer,
-                faults,
-            }
+            Self { calls, answer }
         }
         fn answers(&self, outcome: ExternalOutcome) {
             *self.answer.lock().unwrap() = outcome;
         }
         fn calls(&self) -> usize {
-            self.calls.load(std::sync::atomic::Ordering::SeqCst)
+            self.calls.lock().unwrap().len()
         }
         fn faults(&self) -> Vec<(Provider, signal_energy_nexus::Recipient)> {
-            self.faults.lock().unwrap().clone()
+            self.calls
+                .lock()
+                .unwrap()
+                .iter()
+                .filter_map(|call| match call {
+                    Emission::SendFault(fault) => {
+                        Some((fault.provider.clone(), fault.recipient.clone()))
+                    }
+                    _ => None,
+                })
+                .collect()
         }
+    }
+
+    #[test]
+    fn only_configured_provider_calls_emit_their_own_path() {
+        use meta_signal_energy_nexus::{ClaudeCredentials, CodexProgram};
+        use signal_energy_nexus::{Expires, ResetId, ResetStatus};
+
+        let root = tempfile::tempdir().unwrap();
+        let mut nexus = nexus(root.path());
+        let translator = Translating::at(&nexus);
+        nexus.memory.configuration.programs = energy_nexus_core::Programs::UNCONFIGURED;
+        for provider in [Provider::Claude, Provider::Codex] {
+            assert_eq!(
+                nexus.read(provider.clone()),
+                Output::Refused(Refused::ProviderDown(provider))
+            );
+        }
+        assert_eq!(translator.calls(), 0);
+
+        let codex_program = CodexProgram("new-codex".into());
+        let claude_credentials = ClaudeCredentials("new-credentials".into());
+        nexus.memory.configuration.programs = energy_nexus_core::Programs {
+            codex_program_option: Some(codex_program.clone()),
+            claude_credentials_option: Some(claude_credentials.clone()),
+        };
+        let _ = nexus.attempt(Operation::Reading(Provider::Codex));
+        let _ = nexus.attempt(Operation::Reading(Provider::Claude));
+        let mut held = reading(99);
+        held.allowed = signal_energy_nexus::Allowed(false);
+        held.reset_vector.push(Reset {
+            reset_id: ResetId("reset-for-path-test".into()),
+            reset_status: ResetStatus::Available,
+            expires: Expires(Instant(i64::MAX)),
+        });
+        nexus.memory.remember(held);
+        let _ = nexus.attempt(Operation::Redeeming(Provider::Codex));
+        let calls = translator.calls.lock().unwrap();
+        let [Emission::CodexRateLimits(read), Emission::ClaudeUsage(usage), Emission::CodexConsumeReset(consume)] =
+            calls.as_slice()
+        else {
+            panic!("expected three provider emissions, got {calls:?}");
+        };
+        assert_eq!(read.codex_program, codex_program);
+        assert_eq!(usage.claude_credentials, claude_credentials);
+        assert_eq!(consume.codex_program, codex_program);
+        assert_eq!(consume.reset_id, ResetId("reset-for-path-test".into()));
     }
 
     fn down(provider: &Provider, status: i64, retry_after: Option<i64>) -> ExternalOutcome {
