@@ -13,8 +13,9 @@ use energy_nexus_emission::{
     Output as EmissionOutput, Send, SendFault,
 };
 use energy_nexus_wire::{
-    AnnouncesReadiness, Declared, Framing, MemoryPathing, MemoryRefusal, OwnedSockets,
-    OwningSockets, Persisted, Place, PlacedSocket, PlacesSocket, Readiness, SocketPathing, Upgrade,
+    discard_staged_memory, AnnouncesReadiness, Declared, Framing, MemoryPathing, MemoryRefusal,
+    OwnedSockets, OwningSockets, Persisted, Place, PlacedSocket, PlacesSocket, Readiness,
+    SocketPathing, Upgrade,
 };
 use meta_signal_energy_nexus::ConfigureRefused;
 use schedule::{Clock, Event, Reads, Schedule, WallClock};
@@ -466,8 +467,15 @@ trait Serving {
 impl Serving for Place {
     fn serve(self) -> std::io::Result<()> {
         self.confirm()?;
+        let public_socket = PlacedSocket::at(&self.public())?;
+        let meta_socket = PlacedSocket::at(&self.meta())?;
+        // A running daemon may be writing the stage. Refuse its published
+        // listeners before treating that stage as abandoned.
+        public_socket.found()?;
+        meta_socket.found()?;
         // Memory next: a refused memory means no socket or thread is made.
         let path = self.memory();
+        discard_staged_memory(&path)?;
         let OpenedMemory {
             admission,
             programs_archive,
@@ -500,8 +508,8 @@ impl Serving for Place {
         own.remove_at_stop()?;
         // Each socket appears at its name only once it listens, replacing a
         // stale one a crashed daemon left there.
-        let public = PlacedSocket::at(&self.public())?.claim()?;
-        let meta = PlacedSocket::at(&self.meta())?.claim()?;
+        let public = public_socket.claim()?;
+        let meta = meta_socket.claim()?;
         let latest = [Provider::Claude, Provider::Codex]
             .iter()
             .filter_map(|provider| memory.latest(provider))

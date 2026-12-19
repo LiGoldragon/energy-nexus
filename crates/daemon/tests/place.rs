@@ -90,6 +90,74 @@ fn a_daemon_announces_readiness_once_its_sockets_listen() {
 }
 
 #[test]
+fn a_daemon_discards_abandoned_stages_without_replacing_kept_memory() {
+    use energy_nexus_core::{Configuring, Memory};
+    use energy_nexus_wire::{MemoryPathing, Persisted};
+    use meta_signal_energy_nexus::Set;
+    use signal_energy_nexus::{CodexProgram, Instant};
+    use std::os::unix::net::UnixListener;
+
+    let shared = SharedPlace::declared();
+    let memory = shared.place.memory();
+    Memory::default().save(&memory).unwrap();
+    let kept = std::fs::read(&memory).unwrap();
+
+    let mut uncommitted = Memory::default();
+    uncommitted
+        .configure(
+            Set::CodexProgram(CodexProgram("/discard/me".into())),
+            Instant(0),
+        )
+        .unwrap();
+    let fixture = shared.place.state.join("uncommitted.rkyv");
+    uncommitted.save(&fixture).unwrap();
+    let memory_stage = shared.place.state.join("energy.new");
+    std::fs::rename(fixture, &memory_stage).unwrap();
+    let other_memory_stage = shared.place.state.join("other.new");
+    std::fs::write(&other_memory_stage, b"another Nexus's stage").unwrap();
+
+    let mut exited = Command::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
+    let dead_pid = exited.id();
+    assert!(exited.wait().unwrap().success());
+    let stages = ["energy.sock", "energy-meta.sock"]
+        .map(|name| shared.place.runtime.join(format!(".{name}.{dead_pid}")));
+    for stage in &stages {
+        drop(UnixListener::bind(stage).unwrap());
+    }
+    let other_socket_stage = shared
+        .place
+        .runtime
+        .join(format!(".energy-translator.sock.{dead_pid}"));
+    drop(UnixListener::bind(&other_socket_stage).unwrap());
+
+    let running = shared.start();
+    assert!(!memory_stage.exists());
+    assert_eq!(std::fs::read(&memory).unwrap(), kept);
+    assert!(stages.iter().all(|stage| !stage.exists()));
+    assert!(other_socket_stage.exists());
+    assert_eq!(
+        std::fs::read(&other_memory_stage).unwrap(),
+        b"another Nexus's stage"
+    );
+    assert!(running.stop(EVENT_WAIT).success());
+}
+
+#[test]
+fn a_second_daemon_does_not_discard_the_live_daemons_memory_stage() {
+    let shared = SharedPlace::declared();
+    let running = shared.start();
+    let memory_stage = shared.place.state.join("energy.new");
+    std::fs::write(&memory_stage, b"live daemon's stage").unwrap();
+    let duplicate = DaemonProcess::spawn(SharedPlace::command(&shared.place).stderr(Stdio::null()));
+    assert!(!duplicate.wait_for_exit(EVENT_WAIT).success());
+    assert_eq!(
+        std::fs::read(&memory_stage).unwrap(),
+        b"live daemon's stage"
+    );
+    assert!(running.stop(EVENT_WAIT).success());
+}
+
+#[test]
 fn a_stopped_daemon_removes_its_own_sockets_and_nothing_else() {
     let shared = SharedPlace::declared();
     let others = shared.others();

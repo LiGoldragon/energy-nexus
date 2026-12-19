@@ -130,6 +130,35 @@ fn a_translator_announces_readiness_once_its_sockets_listen() {
 }
 
 #[test]
+fn a_translator_discards_its_abandoned_socket_stages() {
+    use std::os::unix::net::UnixListener;
+
+    let shared = SharedPlace::declared();
+    let mut exited = Command::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
+    let dead_pid = exited.id();
+    assert!(exited.wait().unwrap().success());
+    let stages = [
+        "energy-translator.sock",
+        "energy-meta-translator.sock",
+        "energy-emission.sock",
+    ]
+    .map(|name| shared.place.runtime.join(format!(".{name}.{dead_pid}")));
+    for stage in &stages {
+        drop(UnixListener::bind(stage).unwrap());
+    }
+    let daemon_stage = shared
+        .place
+        .runtime
+        .join(format!(".energy.sock.{dead_pid}"));
+    drop(UnixListener::bind(&daemon_stage).unwrap());
+
+    let running = shared.start();
+    assert!(stages.iter().all(|stage| !stage.exists()));
+    assert!(daemon_stage.exists());
+    assert!(running.stop().success());
+}
+
+#[test]
 fn a_stopped_translator_removes_its_own_sockets_and_nothing_else() {
     let shared = SharedPlace::declared();
     let others = shared.others();

@@ -6,6 +6,24 @@
 //! either in that layout and upgrades it on open.
 use std::path::{Path, PathBuf};
 
+fn staged_memory_path(path: &Path) -> PathBuf {
+    path.with_extension("new")
+}
+
+/// Discards the writer's abandoned sibling before opening the kept Memory.
+pub fn discard_staged_memory(path: &Path) -> std::io::Result<()> {
+    let staged = staged_memory_path(path);
+    super::remove_file_if_present(&staged).map_err(|error| {
+        std::io::Error::new(
+            error.kind(),
+            format!(
+                "remove abandoned Memory stage {}: {error}",
+                staged.display()
+            ),
+        )
+    })
+}
+
 /// The envelope of one kind of memory file: the bytes that open it and the
 /// format version this build writes and reads.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -218,8 +236,9 @@ pub trait Persisted: Sized {
         memory.validate().map_err(payload)?;
         Ok(Admission::Admitted(memory))
     }
-    /// Writes the envelope and the archive to `<path>.new`, syncs it and
-    /// renames it over the path. The Nexus is its memory's one writer.
+    /// Writes the envelope and the archive to a sibling with extension
+    /// `.new`, syncs it and renames it over the path. The Nexus is its
+    /// memory's one writer.
     fn save(&self, path: &Path) -> Result<(), MemoryRefusal> {
         self.validate().map_err(|reason| MemoryRefusal::Payload {
             path: path.to_owned(),
@@ -237,7 +256,7 @@ pub trait Persisted: Sized {
         bytes.extend_from_slice(&Self::ENVELOPE.version.to_le_bytes());
         bytes.extend_from_slice(&(archive.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&archive);
-        let temporary = path.with_extension("new");
+        let temporary = staged_memory_path(path);
         let written = (|| {
             use std::io::Write;
             let mut file = std::fs::File::create(&temporary)?;

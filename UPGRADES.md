@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.9.14 — Clear abandoned startup stages
+
+The daemon discards an abandoned `energy.new` without replacing the
+kept Memory. The daemon and translator remove abandoned staging
+sockets for their own names before binding. Other Nexuses’ stages and
+stages of other live processes are left alone. No contract or Memory
+format change.
+
 ## 0.9.13 — Journal each legacy provider path
 
 Startup reports which legacy paths were carried, which paths Memory kept
