@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.9.7 — Unreadable legacy Programs stay in place
+
+The daemon journals an unreadable Programs archive at every start and leaves
+it for a person to inspect or remove, even with current Memory. Only a
+readable archive is retired. The missing-setting journal hints are tested
+against the meta reader. No contract or Memory format change.
+
 ## 0.9.6 — The daemon integration tests always reap their child
 
 The first-reading and Flow-return scenarios own their daemon through shutdown.

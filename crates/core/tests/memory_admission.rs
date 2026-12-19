@@ -108,11 +108,7 @@ fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
         )
         .unwrap();
     memory.save(&place.memory()).unwrap();
-    std::fs::write(
-        place.translator_memory(),
-        b"the retired archive is no longer read",
-    )
-    .unwrap();
+    std::fs::write(place.translator_memory(), PROGRAMS_V1).unwrap();
     let again = Memory::load_at(&place).unwrap();
     assert!(matches!(again.admission, Admission::Admitted(saved) if saved == memory));
     assert!(matches!(
@@ -193,6 +189,16 @@ fn an_unreadable_programs_archive_does_not_prevent_start_or_upgrade() {
         b"not an archive"
     );
     written_in_the_envelope(&root, &upgrade.memory);
+    let again = Memory::load_at(&place).unwrap();
+    assert!(matches!(again.admission, Admission::Admitted(saved) if saved == upgrade.memory));
+    assert!(matches!(
+        again.programs_archive,
+        ProgramsArchive::Unreadable(_)
+    ));
+    assert_eq!(
+        std::fs::read(place.translator_memory()).unwrap(),
+        b"not an archive"
+    );
 }
 
 #[test]

@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-daemon"
-version = "0.9.6"
+version = "0.9.7"
 edition.workspace=true
 rust-version.workspace=true
 
@@ -15,10 +15,13 @@ tokio={workspace=true,features=["rt","time","sync","macros"]}
 nix={version="0.30",features=["time"]}
 
 [dev-dependencies]
+datom-codec.workspace=true
 energy-nexus-test-fixtures = { path = "../test-fixtures" }
 energy-nexus-translator={path="../translator"}
 signal-flow.workspace=true
 flow-ethos.workspace=true
+meta-signal-energy-nexus = { workspace = true, features = ["datom"] }
+protos.workspace=true
 rkyv.workspace=true
 nix={version="0.30",features=["signal"]}
 rustix = { version = "1", features = ["event", "process"] }

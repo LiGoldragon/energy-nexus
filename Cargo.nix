@@ -423,7 +423,7 @@ rec {
       };
       "energy-nexus-core" = rec {
         crateName = "energy-nexus-core";
-        version = "0.9.6";
+        version = "0.9.7";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/core; };
         libName = "energy_nexus_core";
@@ -493,7 +493,7 @@ rec {
       };
       "energy-nexus-daemon" = rec {
         crateName = "energy-nexus-daemon";
-        version = "0.9.6";
+        version = "0.9.7";
         edition = "2021";
         crateBin = [
           {
@@ -545,6 +545,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "datom-codec";
+            packageId = "datom-codec";
+          }
+          {
             name = "energy-nexus-test-fixtures";
             packageId = "energy-nexus-test-fixtures";
           }
@@ -558,9 +562,19 @@ rec {
             usesDefaultFeatures = false;
           }
           {
+            name = "meta-signal-energy-nexus";
+            packageId = "meta-signal-energy-nexus";
+            usesDefaultFeatures = false;
+            features = [ "datom" ];
+          }
+          {
             name = "nix";
             packageId = "nix";
             features = [ "signal" ];
+          }
+          {
+            name = "protos";
+            packageId = "protos";
           }
           {
             name = "rkyv";
@@ -593,7 +607,7 @@ rec {
       };
       "energy-nexus-emission" = rec {
         crateName = "energy-nexus-emission";
-        version = "0.9.6";
+        version = "0.9.7";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "energy_nexus_emission";
@@ -641,7 +655,7 @@ rec {
       };
       "energy-nexus-translator" = rec {
         crateName = "energy-nexus-translator";
-        version = "0.9.6";
+        version = "0.9.7";
         edition = "2021";
         crateBin = [
           {
@@ -767,7 +781,7 @@ rec {
       };
       "energy-nexus-wire" = rec {
         crateName = "energy-nexus-wire";
-        version = "0.9.6";
+        version = "0.9.7";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/wire; };
         libName = "energy_nexus_wire";

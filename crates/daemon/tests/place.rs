@@ -224,19 +224,25 @@ fn a_daemon_over_a_foreign_memory_does_not_start_and_leaves_it() {
 }
 
 #[test]
-fn the_daemon_journals_unreadable_legacy_programs_and_starts() {
-    use energy_nexus_wire::MemoryPathing;
+fn the_daemon_keeps_unreadable_legacy_programs_and_journals_them_at_each_start() {
+    use energy_nexus_core::Memory;
+    use energy_nexus_wire::{MemoryPathing, Persisted};
     use std::io::Read;
 
     let shared = SharedPlace::declared();
     let archive = shared.place.translator_memory();
     std::fs::write(&archive, []).unwrap();
-    let (running, errors) = shared.launch(Stdio::piped());
-    assert!(running.stop().success());
-    let mut report = String::new();
-    errors.unwrap().read_to_string(&mut report).unwrap();
-    assert!(report.contains("legacy Programs not carried:"));
-    assert!(report.contains(archive.to_str().unwrap()));
-    assert!(archive.is_file());
+    let start = || {
+        let (running, errors) = shared.launch(Stdio::piped());
+        assert!(running.stop().success());
+        let mut report = String::new();
+        errors.unwrap().read_to_string(&mut report).unwrap();
+        assert!(report.contains("legacy Programs not carried:"));
+        assert!(report.contains(archive.to_str().unwrap()));
+        assert!(std::fs::read(&archive).unwrap().is_empty());
+    };
+    start();
     assert!(!shared.place.memory().exists());
+    Memory::default().save(&shared.place.memory()).unwrap();
+    start();
 }

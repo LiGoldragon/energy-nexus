@@ -834,6 +834,58 @@ mod tests {
         assert_eq!(consume.reset_id, ResetId("reset-for-path-test".into()));
     }
 
+    #[test]
+    fn missing_settings_are_journaled_as_readable_meta_hints() {
+        use datom_codec::{Actualizing, Budget, Potential};
+        use meta_signal_energy_nexus::{Input as MetaInput, Set};
+        use protos::ReaderBudget;
+        use signal_energy_nexus::{ClaudeCredentials, CodexProgram};
+
+        // Capture what the read/redeem scenario writes to standard error.
+        let captured = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::only_configured_provider_calls_emit_their_own_path",
+                "--nocapture",
+            ])
+            .output()
+            .unwrap();
+        assert!(captured.status.success(), "{captured:?}");
+        let journal = std::str::from_utf8(&captured.stderr).unwrap();
+        let lines = journal
+            .lines()
+            .filter_map(|line| line.strip_prefix("energy-nexus: no "))
+            .collect::<Vec<_>>();
+        let path = "/fixture/provider-path";
+        let codex = Set::CodexProgram(CodexProgram(path.into()));
+        let expected = [
+            (
+                "Credentials",
+                Set::Credentials(ClaudeCredentials(path.into())),
+            ),
+            ("CodexProgram", codex.clone()),
+            ("CodexProgram", codex),
+        ];
+        assert_eq!(lines.len(), expected.len(), "{journal}");
+        for (line, (name, setting)) in lines.into_iter().zip(expected) {
+            let (reported, hint) = line
+                .split_once(" configured; set it with energy-nexus-meta '")
+                .expect("the journal names the setting and gives a meta command");
+            assert_eq!(reported, name);
+            let hint = hint.strip_suffix('\'').unwrap().replace("<path>", path);
+            let mut budget = Budget {
+                remaining: 256,
+                reader: ReaderBudget::try_from(256).unwrap(),
+                depth: 0,
+                maximum_depth: 32,
+            };
+            let parsed = Potential::<MetaInput>::from(hint.as_str())
+                .actualize(&mut budget)
+                .expect("the meta reader accepts the command in the journal");
+            assert_eq!(parsed, MetaInput::Configure(setting));
+        }
+    }
+
     fn down(provider: &Provider, status: i64, retry_after: Option<i64>) -> ExternalOutcome {
         let failure = Failure {
             cause: energy_nexus_emission::Cause::Refused,

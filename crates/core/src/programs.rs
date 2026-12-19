@@ -34,10 +34,7 @@ pub enum ArchiveDisposition {
 impl ProgramsArchive {
     fn retire(path: PathBuf, disposition: ArchiveDisposition) -> Self {
         let outcome = match std::fs::remove_file(&path) {
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => match disposition {
-                ArchiveDisposition::Superseded => return Self::Absent,
-                ArchiveDisposition::Carried => Ok(()),
-            },
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             outcome => outcome,
         };
         Self::Retirement {
@@ -87,28 +84,30 @@ impl Memory {
         let path = place.memory();
         let mut admission = Self::admit(&path)?;
         let archive = place.translator_memory();
-        if matches!(admission, Admission::Admitted(_)) {
-            return Ok(OpenedMemory {
-                admission,
-                programs_archive: ProgramsArchive::retire(archive, ArchiveDisposition::Superseded),
-            });
-        }
         let (programs, report) = match legacy_programs(&archive) {
             Ok(programs) => (programs, ProgramsArchive::Absent),
             Err(refusal) => (None, ProgramsArchive::Unreadable(refusal)),
         };
-        let carried = programs.is_some();
-        if let Admission::Upgraded(_, upgrade) = &mut admission {
-            upgrade.memory.configuration.programs = programs.unwrap_or(Programs::UNCONFIGURED);
-            upgrade.memory.save(&path)?;
-        } else if let Some(programs) = programs {
-            let mut memory = Self::default();
-            memory.configuration.programs = programs;
-            memory.save(&path)?;
-            admission = Admission::Admitted(memory);
-        }
-        let programs_archive = if carried {
-            ProgramsArchive::retire(archive, ArchiveDisposition::Carried)
+        let readable = programs.is_some();
+        let disposition = match &mut admission {
+            Admission::Admitted(_) => ArchiveDisposition::Superseded,
+            Admission::Upgraded(_, upgrade) => {
+                upgrade.memory.configuration.programs = programs.unwrap_or(Programs::UNCONFIGURED);
+                upgrade.memory.save(&path)?;
+                ArchiveDisposition::Carried
+            }
+            Admission::Absent => {
+                if let Some(programs) = programs {
+                    let mut memory = Self::default();
+                    memory.configuration.programs = programs;
+                    memory.save(&path)?;
+                    admission = Admission::Admitted(memory);
+                }
+                ArchiveDisposition::Carried
+            }
+        };
+        let programs_archive = if readable {
+            ProgramsArchive::retire(archive, disposition)
         } else {
             report
         };
