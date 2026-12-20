@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.9.15 — Keep test-only builds out of the production graph
+
+Build-base 0.1.2 checks the dependencies of production packages at
+evaluation, including statically linked test-only libraries. The Nix
+store closure is still checked, and the gate lists the marked fixture.
+No runtime, contract or Memory format change.
+
 ## 0.9.14 — Clear abandoned startup stages
 
 The daemon discards an abandoned `energy.new` without replacing the
