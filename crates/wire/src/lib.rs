@@ -101,10 +101,23 @@ impl SocketPathing for Place {
 pub trait MemoryPathing {
     /// `<State>/energy.rkyv`: the daemon's Memory.
     fn memory(&self) -> std::path::PathBuf;
+    /// `<State>/energy.lock`: the daemon's lifetime lock on State.
+    fn memory_lock(&self) -> std::path::PathBuf {
+        self.memory().with_extension("lock")
+    }
+    /// `<State>/energy.new`: the daemon's staged Memory write.
+    fn staged_memory(&self) -> std::path::PathBuf {
+        staged_memory_path(&self.memory())
+    }
     /// `<State>/energy-translator.rkyv`: legacy Programs, carried by the daemon
     /// into Memory and retired after the save.
     fn translator_memory(&self) -> std::path::PathBuf;
 }
+
+fn staged_memory_path(memory: &std::path::Path) -> std::path::PathBuf {
+    memory.with_extension("new")
+}
+
 impl MemoryPathing for Place {
     fn memory(&self) -> std::path::PathBuf {
         self.state.join("energy.rkyv")
@@ -228,7 +241,10 @@ impl PlacedSocket {
         use std::path::Path;
 
         let report = |path: &Path, error| {
-            eprintln!("socket stage cleanup at {}: {error}", path.display());
+            eprintln!(
+                "energy-nexus: socket stage cleanup at {}: {error}",
+                path.display()
+            );
         };
         let directory = self.name.parent().expect("a placed socket has a directory");
         let directory = if directory.as_os_str().is_empty() {
@@ -443,6 +459,14 @@ mod tests {
             std::path::Path::new("/place/state/energy.rkyv")
         );
         assert_eq!(
+            place.memory_lock(),
+            std::path::Path::new("/place/state/energy.lock")
+        );
+        assert_eq!(
+            place.staged_memory(),
+            std::path::Path::new("/place/state/energy.new")
+        );
+        assert_eq!(
             place.translator_memory(),
             std::path::Path::new("/place/state/energy-translator.rkyv")
         );
@@ -574,6 +598,10 @@ mod tests {
             .path()
             .join(format!(".energy.sock.{dead_pid_for_socket}.log"));
         stale(&similar_name);
+        let leading_zero = runtime
+            .path()
+            .join(format!(".energy.sock.0{dead_pid_for_socket}"));
+        stale(&leading_zero);
         let regular = runtime.path().join(format!(".energy.sock.{}", dead_pid()));
         std::fs::write(&regular, b"not a socket").unwrap();
         let symlink = runtime.path().join(format!(".energy.sock.{}", dead_pid()));
@@ -585,6 +613,7 @@ mod tests {
         assert!(live_pid.exists());
         assert!(other_socket.exists());
         assert!(similar_name.exists());
+        assert!(leading_zero.exists());
         assert_eq!(std::fs::read(&regular).unwrap(), b"not a socket");
         assert_eq!(std::fs::read_link(&symlink).unwrap(), other_socket);
     }

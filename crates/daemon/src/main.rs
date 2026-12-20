@@ -470,13 +470,13 @@ impl Serving for Place {
     fn serve(self) -> std::io::Result<()> {
         self.confirm()?;
         let path = self.memory();
-        let _state_lock = StateLock::take(&path)?;
+        let _state_lock = StateLock::take(&self.memory_lock())?;
         let public_socket = PlacedSocket::at(&self.public())?;
         let meta_socket = PlacedSocket::at(&self.meta())?;
         public_socket.found()?;
         meta_socket.found()?;
         // Memory next: a refused memory means no socket or thread is made.
-        discard_staged_memory(&path)?;
+        discard_staged_memory(&self)?;
         let OpenedMemory {
             admission,
             programs_archive,

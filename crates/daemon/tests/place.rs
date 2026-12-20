@@ -266,7 +266,10 @@ fn a_daemon_reports_an_unlistable_runtime_and_still_starts() {
     assert!(running.stop(EVENT_WAIT).success());
     let mut report = String::new();
     errors.unwrap().read_to_string(&mut report).unwrap();
-    assert!(report.contains("socket stage cleanup"), "{report}");
+    assert!(
+        report.contains("energy-nexus: socket stage cleanup"),
+        "{report}"
+    );
     assert!(report.contains(directory.to_str().unwrap()), "{report}");
 }
 

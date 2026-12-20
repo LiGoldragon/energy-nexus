@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.9.17 — Name Energy Memory siblings and test canonical socket stages
+
+Energy derives the Memory lock and staged write paths from its Memory
+path. Socket cleanup diagnostics carry the Energy journal prefix. A
+regression test verifies that a leading-zero PID spelling is not treated
+as an abandoned stage. No contract or Memory format change.
+
 ## 0.9.16 — Lock Energy State before clearing startup stages
 
 The daemon locks `energy.lock` from startup until exit, so a second

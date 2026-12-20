@@ -6,13 +6,9 @@
 //! either in that layout and upgrades it on open.
 use std::path::{Path, PathBuf};
 
-fn staged_memory_path(path: &Path) -> PathBuf {
-    path.with_extension("new")
-}
-
 /// Discards the writer's abandoned sibling before opening the kept Memory.
-pub fn discard_staged_memory(path: &Path) -> std::io::Result<()> {
-    let staged = staged_memory_path(path);
+pub fn discard_staged_memory(place: &impl super::MemoryPathing) -> std::io::Result<()> {
+    let staged = place.staged_memory();
     super::remove_file_if_present(&staged).map_err(|error| {
         std::io::Error::new(
             error.kind(),
@@ -256,7 +252,7 @@ pub trait Persisted: Sized {
         bytes.extend_from_slice(&Self::ENVELOPE.version.to_le_bytes());
         bytes.extend_from_slice(&(archive.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&archive);
-        let temporary = staged_memory_path(path);
+        let temporary = super::staged_memory_path(path);
         let written = (|| {
             use std::io::Write;
             let mut file = std::fs::File::create(&temporary)?;

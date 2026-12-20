@@ -10,8 +10,7 @@ pub struct StateLock {
 }
 
 impl StateLock {
-    pub fn take(memory: &Path) -> io::Result<Self> {
-        let path = memory.with_extension("lock");
+    pub fn take(path: &Path) -> io::Result<Self> {
         let failure = |error: io::Error| {
             io::Error::new(
                 error.kind(),
@@ -23,7 +22,7 @@ impl StateLock {
             .create(true)
             .truncate(false)
             .mode(0o600)
-            .open(&path)
+            .open(path)
             .map_err(failure)?;
         // File::try_lock takes flock(LOCK_EX | LOCK_NB) on Linux.
         match file.try_lock() {
