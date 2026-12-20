@@ -1,4 +1,5 @@
 mod schedule;
+mod state_lock;
 
 use energy_nexus_core::operation::{
     Faulting_Data, Operation, Outcome as OperationOutcome, Reminding_Data,
@@ -24,6 +25,7 @@ use signal_energy_nexus::{
     Answerable, Call, Changed_Data, ContractMismatch, Instant, Output, Provider, Read_Data,
     Refused, Reset, TurnEndSubscription,
 };
+use state_lock::StateLock;
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
@@ -467,14 +469,13 @@ trait Serving {
 impl Serving for Place {
     fn serve(self) -> std::io::Result<()> {
         self.confirm()?;
+        let path = self.memory();
+        let _state_lock = StateLock::take(&path)?;
         let public_socket = PlacedSocket::at(&self.public())?;
         let meta_socket = PlacedSocket::at(&self.meta())?;
-        // A running daemon may be writing the stage. Refuse its published
-        // listeners before treating that stage as abandoned.
         public_socket.found()?;
         meta_socket.found()?;
         // Memory next: a refused memory means no socket or thread is made.
-        let path = self.memory();
         discard_staged_memory(&path)?;
         let OpenedMemory {
             admission,

@@ -18,6 +18,21 @@ struct SharedPlace {
     _directory: tempfile::TempDir,
     place: Place,
 }
+
+struct StartingDaemon {
+    _notify_directory: tempfile::TempDir,
+    notify: UnixDatagram,
+    daemon: DaemonProcess,
+}
+
+impl StartingDaemon {
+    fn ready(mut self) -> (DaemonProcess, Option<ChildStderr>) {
+        let errors = self.daemon.take_stderr();
+        support::wait_for_readiness(&self.notify);
+        (self.daemon, errors)
+    }
+}
+
 impl SharedPlace {
     fn declared() -> Self {
         let directory = tempfile::tempdir().unwrap();
@@ -64,17 +79,22 @@ impl SharedPlace {
     }
     /// As `start`, with the daemon's standard error taken as given.
     fn launch(&self, stderr: Stdio) -> (DaemonProcess, Option<ChildStderr>) {
+        self.begin_start(stderr).ready()
+    }
+    fn begin_start(&self, stderr: Stdio) -> StartingDaemon {
         let notify_directory = tempfile::tempdir().unwrap();
         let notify_path = notify_directory.path().join("notify.sock");
         let notify = UnixDatagram::bind(&notify_path).unwrap();
-        let mut daemon = DaemonProcess::spawn(
+        let daemon = DaemonProcess::spawn(
             Self::command(&self.place)
                 .env("NOTIFY_SOCKET", &notify_path)
                 .stderr(stderr),
         );
-        let errors = daemon.take_stderr();
-        support::wait_for_readiness(&notify);
-        (daemon, errors)
+        StartingDaemon {
+            _notify_directory: notify_directory,
+            notify,
+            daemon,
+        }
     }
 }
 
@@ -155,6 +175,118 @@ fn a_second_daemon_does_not_discard_the_live_daemons_memory_stage() {
         b"live daemon's stage"
     );
     assert!(running.stop(EVENT_WAIT).success());
+}
+
+#[test]
+fn a_second_daemon_cannot_clear_state_while_the_first_is_still_starting() {
+    use energy_nexus_wire::MemoryPathing;
+    use std::io::{Read, Write};
+    use std::os::unix::fs::OpenOptionsExt;
+    use std::time::{Duration, Instant};
+
+    let shared = SharedPlace::declared();
+    let memory = shared.place.memory();
+    // Hold the first daemon in its startup read, after taking the lock but
+    // before publishing sockets. Opening the writer proves a reader is there.
+    assert!(Command::new("mkfifo")
+        .arg(&memory)
+        .status()
+        .unwrap()
+        .success());
+    let first = shared.begin_start(Stdio::inherit());
+    let started = Instant::now();
+    let mut writer = loop {
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .custom_flags(nix::libc::O_NONBLOCK)
+            .open(&memory)
+        {
+            Ok(writer) => break writer,
+            Err(error)
+                if error.raw_os_error() == Some(nix::libc::ENXIO)
+                    && started.elapsed() < EVENT_WAIT =>
+            {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            Err(error) => panic!("waiting for the first daemon's Memory read: {error}"),
+        }
+    };
+    assert!(shared.own().iter().all(|socket| !socket.exists()));
+    let stage = shared.place.state.join("energy.new");
+    std::fs::write(&stage, b"stage belonging to first start").unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let split = Place {
+        runtime: other.path().into(),
+        ..shared.place.clone()
+    };
+    let refuses_split_runtime = || {
+        let mut second = DaemonProcess::spawn(SharedPlace::command(&split).stderr(Stdio::piped()));
+        let mut errors = second.take_stderr().unwrap();
+        assert!(!second.wait_for_exit(EVENT_WAIT).success());
+        let mut report = String::new();
+        errors.read_to_string(&mut report).unwrap();
+        assert!(
+            report.contains("AddrInUse") && report.contains("energy.lock"),
+            "{report}"
+        );
+        assert!(!split.public().exists() && !split.meta().exists());
+    };
+    refuses_split_runtime();
+    assert_eq!(
+        std::fs::read(&stage).unwrap(),
+        b"stage belonging to first start"
+    );
+    writer.write_all(PROOF_OF_CONCEPT_MEMORY).unwrap();
+    drop(writer);
+    let running = first.ready().0;
+    assert!(!stage.exists());
+    refuses_split_runtime();
+    assert!(running.stop(EVENT_WAIT).success());
+    // The lock is released by exit but its inode stays available to the next start.
+    assert!(shared.place.state.join("energy.lock").is_file());
+    assert!(shared.start().stop(EVENT_WAIT).success());
+}
+
+#[test]
+fn a_daemon_reports_an_unlistable_runtime_and_still_starts() {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+
+    let shared = SharedPlace::declared();
+    let directory = &shared.place.runtime;
+    let original = std::fs::metadata(directory).unwrap().permissions();
+    std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o300)).unwrap();
+    // A privileged test runner can list this directory despite its mode.
+    if std::fs::read_dir(directory).is_ok() {
+        std::fs::set_permissions(directory, original).unwrap();
+        return;
+    }
+    let (running, errors) = shared.launch(Stdio::piped());
+    std::fs::set_permissions(directory, original).unwrap();
+    assert!(running.stop(EVENT_WAIT).success());
+    let mut report = String::new();
+    errors.unwrap().read_to_string(&mut report).unwrap();
+    assert!(report.contains("socket stage cleanup"), "{report}");
+    assert!(report.contains(directory.to_str().unwrap()), "{report}");
+}
+
+#[test]
+fn a_daemon_refuses_when_it_cannot_discard_the_memory_stage() {
+    use std::io::Read;
+
+    let shared = SharedPlace::declared();
+    let stage = shared.place.state.join("energy.new");
+    std::fs::create_dir(&stage).unwrap();
+    let mut daemon =
+        DaemonProcess::spawn(SharedPlace::command(&shared.place).stderr(Stdio::piped()));
+    let mut errors = daemon.take_stderr().unwrap();
+    assert!(!daemon.wait_for_exit(EVENT_WAIT).success());
+    let mut report = String::new();
+    errors.read_to_string(&mut report).unwrap();
+    assert!(report.contains("remove abandoned Memory stage"), "{report}");
+    assert!(report.contains(stage.to_str().unwrap()), "{report}");
+    assert!(stage.is_dir());
+    assert!(shared.own().iter().all(|socket| !socket.exists()));
 }
 
 #[test]
@@ -239,7 +371,8 @@ fn a_daemon_over_a_foreign_memory_does_not_start_and_leaves_it() {
     assert!(!daemon.wait_for_exit(EVENT_WAIT).success());
     assert_eq!(std::fs::read(shared.place.memory()).unwrap(), foreign);
     assert_eq!(std::fs::read_dir(&shared.place.runtime).unwrap().count(), 0);
-    assert_eq!(std::fs::read_dir(&shared.place.state).unwrap().count(), 1);
+    assert!(shared.place.state.join("energy.lock").is_file());
+    assert_eq!(std::fs::read_dir(&shared.place.state).unwrap().count(), 2);
 }
 
 #[test]

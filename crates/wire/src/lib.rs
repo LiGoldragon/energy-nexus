@@ -184,54 +184,98 @@ pub trait PlacesSocket: Sized {
     }
 }
 
-fn staged_socket_prefix(name: &std::ffi::OsStr) -> std::ffi::OsString {
-    let mut prefix = std::ffi::OsString::from(".");
-    prefix.push(name);
-    prefix.push(".");
-    prefix
+struct StagedSocketName<'a> {
+    socket: &'a std::ffi::OsStr,
+    pid: nix::unistd::Pid,
+}
+
+impl<'a> StagedSocketName<'a> {
+    fn to_os_string(&self) -> std::ffi::OsString {
+        let mut name = std::ffi::OsString::from(".");
+        name.push(self.socket);
+        name.push(".");
+        name.push(self.pid.as_raw().to_string());
+        name
+    }
+
+    fn parse(name: &'a std::ffi::OsStr) -> Option<Self> {
+        use std::os::unix::ffi::OsStrExt;
+
+        let bytes = name.as_bytes().strip_prefix(b".")?;
+        let delimiter = bytes.iter().rposition(|&byte| byte == b'.')?;
+        let socket = &bytes[..delimiter];
+        let pid = std::str::from_utf8(&bytes[delimiter + 1..])
+            .ok()?
+            .parse()
+            .ok()?;
+        if socket.is_empty() || pid <= 0 {
+            return None;
+        }
+        let stage = Self {
+            socket: std::ffi::OsStr::from_bytes(socket),
+            pid: nix::unistd::Pid::from_raw(pid),
+        };
+        (stage.to_os_string() == name).then_some(stage)
+    }
 }
 
 impl PlacedSocket {
-    fn discard_abandoned_stages(&self) -> std::io::Result<()> {
+    fn discard_abandoned_stages(&self) {
         use nix::errno::Errno;
         use nix::sys::signal::kill;
         use nix::unistd::Pid;
-        use std::os::unix::{ffi::OsStrExt, fs::FileTypeExt};
+        use std::os::unix::fs::FileTypeExt;
         use std::path::Path;
 
+        let report = |path: &Path, error| {
+            eprintln!("socket stage cleanup at {}: {error}", path.display());
+        };
         let directory = self.name.parent().expect("a placed socket has a directory");
         let directory = if directory.as_os_str().is_empty() {
             Path::new(".")
         } else {
             directory
         };
-        let prefix =
-            staged_socket_prefix(self.name.file_name().expect("a placed socket has a name"));
-        for entry in std::fs::read_dir(directory)? {
-            let entry = entry?;
+        let entries = match std::fs::read_dir(directory) {
+            Ok(entries) => entries,
+            Err(error) => {
+                report(directory, error);
+                return;
+            }
+        };
+        let socket = self.name.file_name().expect("a placed socket has a name");
+        for entry in entries {
+            let entry = match entry {
+                Ok(entry) => entry,
+                Err(error) => {
+                    report(directory, error);
+                    continue;
+                }
+            };
             let name = entry.file_name();
-            let Some(pid) = name
-                .as_bytes()
-                .strip_prefix(prefix.as_bytes())
-                .filter(|suffix| matches!(suffix.first(), Some(b'1'..=b'9')))
-                .and_then(|suffix| std::str::from_utf8(suffix).ok())
-                .and_then(|suffix| suffix.parse::<i32>().ok())
-                .map(Pid::from_raw)
-            else {
+            let Some(stage) = StagedSocketName::parse(&name) else {
                 continue;
             };
             // A stage left at this start's own name can be from PID reuse.
             // For another PID, only ESRCH says its writer is gone.
-            if pid != Pid::this() && kill(pid, None) != Err(Errno::ESRCH) {
+            if stage.socket != socket
+                || (stage.pid != Pid::this() && kill(stage.pid, None) != Err(Errno::ESRCH))
+            {
                 continue;
             }
             match entry.file_type() {
-                Ok(file_type) if file_type.is_socket() => remove_file_if_present(&entry.path())?,
-                Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error),
+                Ok(file_type) if file_type.is_socket() => {
+                    let path = entry.path();
+                    if let Err(error) = remove_file_if_present(&path) {
+                        report(&path, error);
+                    }
+                }
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    report(&entry.path(), error);
+                }
                 _ => {}
             }
         }
-        Ok(())
     }
 }
 
@@ -248,11 +292,13 @@ impl PlacesSocket for PlacedSocket {
         };
         let directory = name.parent().ok_or_else(unplaced)?;
         let file_name = name.file_name().ok_or_else(unplaced)?;
-        let mut temporary = staged_socket_prefix(file_name);
-        temporary.push(std::process::id().to_string());
+        let temporary = StagedSocketName {
+            socket: file_name,
+            pid: nix::unistd::Pid::this(),
+        };
         Ok(Self {
             name: name.to_owned(),
-            temporary: directory.join(temporary),
+            temporary: directory.join(temporary.to_os_string()),
         })
     }
     fn temporary(&self) -> &std::path::Path {
@@ -291,7 +337,7 @@ impl PlacesSocket for PlacedSocket {
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::PermissionsExt;
         let temporary = &self.temporary;
-        self.discard_abandoned_stages()?;
+        self.discard_abandoned_stages();
         let descriptor = socket(
             AddressFamily::Unix,
             SockType::Stream,
@@ -504,20 +550,34 @@ mod tests {
         let name = runtime.path().join("energy.sock");
         let placed = PlacedSocket::at(&name).unwrap();
         stale(placed.temporary());
-        let mut exited = std::process::Command::new("sh")
-            .args(["-c", "exit 0"])
-            .spawn()
-            .unwrap();
-        let dead_pid = exited.id();
-        assert!(exited.wait().unwrap().success());
-        let abandoned = runtime.path().join(format!(".energy.sock.{dead_pid}"));
+        let dead_pid = || {
+            let mut exited = std::process::Command::new("sh")
+                .args(["-c", "exit 0"])
+                .spawn()
+                .unwrap();
+            let pid = exited.id();
+            assert!(exited.wait().unwrap().success());
+            pid
+        };
+        let dead_pid_for_socket = dead_pid();
+        let abandoned = runtime
+            .path()
+            .join(format!(".energy.sock.{dead_pid_for_socket}"));
         stale(&abandoned);
         let live_pid = runtime.path().join(".energy.sock.1");
         stale(&live_pid);
-        let other_socket = runtime.path().join(format!(".energy-meta.sock.{dead_pid}"));
+        let other_socket = runtime
+            .path()
+            .join(format!(".energy-meta.sock.{dead_pid_for_socket}"));
         stale(&other_socket);
-        let similar_name = runtime.path().join(format!(".energy.sock.{dead_pid}.log"));
+        let similar_name = runtime
+            .path()
+            .join(format!(".energy.sock.{dead_pid_for_socket}.log"));
         stale(&similar_name);
+        let regular = runtime.path().join(format!(".energy.sock.{}", dead_pid()));
+        std::fs::write(&regular, b"not a socket").unwrap();
+        let symlink = runtime.path().join(format!(".energy.sock.{}", dead_pid()));
+        std::os::unix::fs::symlink(&other_socket, &symlink).unwrap();
         let _listener = placed.claim().unwrap();
         std::os::unix::net::UnixStream::connect(&name).expect("the name listens");
         assert!(!abandoned.exists());
@@ -525,6 +585,8 @@ mod tests {
         assert!(live_pid.exists());
         assert!(other_socket.exists());
         assert!(similar_name.exists());
+        assert_eq!(std::fs::read(&regular).unwrap(), b"not a socket");
+        assert_eq!(std::fs::read_link(&symlink).unwrap(), other_socket);
     }
 
     #[test]

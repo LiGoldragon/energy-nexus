@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.9.16 — Lock Energy State before clearing startup stages
+
+The daemon locks `energy.lock` from startup until exit, so a second
+daemon cannot clear or write Memory even with a different Runtime.
+An unremovable Memory stage still refuses startup. Socket stage
+cleanup reports the affected path and continues. No contract or
+Memory format change.
+
 ## 0.9.15 — Keep test-only builds out of the production graph
 
 Build-base 0.1.2 checks the dependencies of production packages at
