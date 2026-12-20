@@ -19,6 +19,7 @@
 //! a failed read sets no alarm and starts no read of its own.
 //!
 //! When nothing happens, nothing is read.
+use crate::journal;
 use energy_nexus_core::Resetting;
 use energy_nexus_emission::TurnEnd;
 use signal_energy_nexus::{Output, Provider, Reading, Refused};
@@ -88,7 +89,9 @@ impl WallClock {
         let timer = match TimerFd::new(ClockId::CLOCK_REALTIME, TimerFlags::TFD_CLOEXEC) {
             Ok(timer) => Arc::new(timer),
             Err(error) => {
-                eprintln!("energy-nexus: no window-reset alarm for {provider:?}: {error}");
+                journal(format_args!(
+                    "no window-reset alarm for {provider:?}: {error}"
+                ));
                 return None;
             }
         };
@@ -135,7 +138,9 @@ impl Clock for WallClock {
             None => timer.unset(),
         };
         if let Err(error) = set {
-            eprintln!("energy-nexus: the window-reset alarm for {provider:?} is not set: {error}");
+            journal(format_args!(
+                "the window-reset alarm for {provider:?} is not set: {error}"
+            ));
         }
     }
 }

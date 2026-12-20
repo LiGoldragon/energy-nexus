@@ -19,7 +19,7 @@
 //! A failure that is Flow speaking another contract is told to the daemon,
 //! `TurnEndsRefused.ContractMismatch`, since no turn end will reach it
 //! until a Flow of this contract places its socket.
-use crate::{turn_end_outcome, FlowFraming};
+use crate::{journal, turn_end_outcome, FlowFraming};
 use energy_nexus_emission::Output as EmissionOutput;
 use energy_nexus_wire::Framing;
 use nix::sys::epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout};
@@ -397,10 +397,10 @@ impl<S: SubscribesToFlow> TurnEndRelay<S> {
             }
             .run(),
             Err(error) => {
-                eprintln!(
-                    "energy-translator: no watch on {}: {error}; Flow's turn ends are not held",
+                journal(format_args!(
+                    "no watch on {}: {error}; Flow's turn ends are not held",
                     socket.display()
-                );
+                ));
                 let _ = send(&mut daemon, EmissionOutput::Down);
             }
         }
@@ -408,18 +408,18 @@ impl<S: SubscribesToFlow> TurnEndRelay<S> {
     /// A failed subscription, told: a contract mismatch to the daemon as
     /// `TurnEndsRefused`, loudly to the journal, every failure to the journal.
     fn failed(&mut self, failure: &SubscriptionFailure) {
-        eprintln!(
-            "energy-translator: Flow's socket at {} did not take the subscription ({failure}); \
+        journal(format_args!(
+            "Flow's socket at {} did not take the subscription ({failure}); \
              waiting for its next event",
             self.watch.socket().display()
-        );
+        ));
         if let Some(flow_contract) = failure.flow_contract() {
             let own_contract = signal_flow::Input::contract_digest();
-            eprintln!(
-                "energy-translator: CONTRACT MISMATCH: Flow speaks contract {} and this translator \
+            journal(format_args!(
+                "CONTRACT MISMATCH: Flow speaks contract {} and this translator \
                  {}; no turn end reaches Energy and its readings go stale until both speak one",
                 flow_contract.0, own_contract.0
-            );
+            ));
             let since = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .map(|elapsed| elapsed.as_secs() as i64)
@@ -453,25 +453,25 @@ impl<S: SubscribesToFlow> TurnEndRelay<S> {
                     Waited::Subscribed(flow) => flow,
                     Waited::DaemonGone => return,
                     Waited::WatchLost => {
-                        eprintln!(
-                            "energy-translator: the watch on {} is lost; Flow's turn ends end",
+                        journal(format_args!(
+                            "the watch on {} is lost; Flow's turn ends end",
                             self.watch.socket().display()
-                        );
+                        ));
                         let _ = send(&mut self.daemon, EmissionOutput::Down);
                         return;
                     }
                 },
             };
-            eprintln!(
-                "energy-translator: subscribed to Flow's turn ends at {}",
+            journal(format_args!(
+                "subscribed to Flow's turn ends at {}",
                 self.watch.socket().display()
-            );
+            ));
             match self.forward(flow) {
                 Forwarded::DaemonGone => return,
-                Forwarded::FlowClosed => eprintln!(
-                    "energy-translator: Flow's turn ends closed; waiting for its socket at {}",
+                Forwarded::FlowClosed => journal(format_args!(
+                    "Flow's turn ends closed; waiting for its socket at {}",
                     self.watch.socket().display()
-                ),
+                )),
             }
         }
     }
@@ -617,7 +617,7 @@ mod tests {
     /// under a temporary name, its mode set, listening, then renamed to its
     /// name.
     fn placed(socket: &Path) -> UnixListener {
-        PlacedSocket::at(socket).unwrap().claim().unwrap()
+        PlacedSocket::at(socket).unwrap().claim(drop).unwrap()
     }
 
     /// The other files of a shared place changing: no event of Flow's.

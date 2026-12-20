@@ -8,7 +8,7 @@ use energy_nexus_wire::{Place, PlaceName, SocketPathing};
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
 use std::os::unix::net::{UnixDatagram, UnixStream};
-use std::process::{Child, Command, ExitStatus, Stdio};
+use std::process::{Child, ChildStderr, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -97,14 +97,19 @@ impl SharedPlace {
     /// Starts the translator with the notify socket systemd would give it, and
     /// returns once it announced READY=1.
     fn start(&self) -> Running {
+        self.launch(Stdio::inherit()).0
+    }
+    fn launch(&self, stderr: Stdio) -> (Running, Option<ChildStderr>) {
         let notify_directory = tempfile::tempdir().unwrap();
         let notify_path = notify_directory.path().join("notify.sock");
         let notify = UnixDatagram::bind(&notify_path).unwrap();
         notify.set_read_timeout(Some(EVENT_WAIT)).unwrap();
-        let child = Self::command(&self.place)
+        let mut child = Self::command(&self.place)
             .env("NOTIFY_SOCKET", &notify_path)
+            .stderr(stderr)
             .spawn()
             .unwrap();
+        let errors = child.stderr.take();
         let running = Running::started(child);
         let mut message = [0_u8; 64];
         match notify.recv(&mut message) {
@@ -114,7 +119,7 @@ impl SharedPlace {
                 panic!("the translator announced no readiness: {error}");
             }
         }
-        running
+        (running, errors)
     }
 }
 
@@ -127,6 +132,36 @@ fn a_translator_announces_readiness_once_its_sockets_listen() {
             .unwrap_or_else(|error| panic!("{} listens at readiness: {error}", socket.display()));
     }
     assert!(running.stop().success());
+}
+
+#[test]
+fn socket_cleanup_reports_use_the_translators_journal_prefix() {
+    use std::io::Read;
+    use std::os::unix::fs::PermissionsExt;
+
+    let shared = SharedPlace::declared();
+    let directory = &shared.place.runtime;
+    let original = std::fs::metadata(directory).unwrap().permissions();
+    std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o300)).unwrap();
+    if std::fs::read_dir(directory).is_ok() {
+        // A privileged runner can list the directory despite its mode.
+        std::fs::set_permissions(directory, original).unwrap();
+        return;
+    }
+    let (running, errors) = shared.launch(Stdio::piped());
+    std::fs::set_permissions(directory, original).unwrap();
+    assert!(running.stop().success());
+    let mut journal = String::new();
+    errors.unwrap().read_to_string(&mut journal).unwrap();
+    let lines: Vec<_> = journal.lines().collect();
+    assert_eq!(lines.len(), shared.own().len(), "{journal}");
+    assert!(
+        lines.iter().all(
+            |line| line.starts_with("energy-translator: socket stage cleanup at ")
+                && line.contains(directory.to_str().unwrap())
+        ),
+        "{journal}"
+    );
 }
 
 #[test]

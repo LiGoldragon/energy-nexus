@@ -169,6 +169,26 @@ pub enum AtSocketName {
     /// replaces it, with no moment at which the name is absent.
     Stale,
 }
+
+/// A stage could not be inspected or removed. The caller reports it;
+/// socket placement still attempts to bind.
+#[derive(Debug)]
+pub struct SocketStageCleanupFailure {
+    path: std::path::PathBuf,
+    error: std::io::Error,
+}
+
+impl std::fmt::Display for SocketStageCleanupFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            formatter,
+            "socket stage cleanup at {}: {}",
+            self.path.display(),
+            self.error
+        )
+    }
+}
+
 pub trait PlacesSocket: Sized {
     /// The socket to be placed at `name`.
     fn at(name: &std::path::Path) -> std::io::Result<Self>;
@@ -179,15 +199,21 @@ pub trait PlacesSocket: Sized {
     fn found(&self) -> std::io::Result<AtSocketName>;
     /// A socket bound at the temporary name, its mode `0600`, listening.
     /// Abandoned temporary sockets for this name are removed first.
-    fn listening(&self) -> std::io::Result<std::os::unix::net::UnixListener>;
+    fn listening(
+        &self,
+        report: impl FnMut(SocketStageCleanupFailure),
+    ) -> std::io::Result<std::os::unix::net::UnixListener>;
     /// Renames the temporary name to the name, over a stale socket or into
     /// an absent name.
     fn place(&self, found: AtSocketName) -> std::io::Result<()>;
     /// The socket listening at its name; on any refusal nothing of it is
     /// left at either name.
-    fn claim(&self) -> std::io::Result<std::os::unix::net::UnixListener> {
+    fn claim(
+        &self,
+        report: impl FnMut(SocketStageCleanupFailure),
+    ) -> std::io::Result<std::os::unix::net::UnixListener> {
         let found = self.found()?;
-        let listener = self.listening()?;
+        let listener = self.listening(report)?;
         if let Err(error) = self.place(found) {
             drop(listener);
             let _ = std::fs::remove_file(self.temporary());
@@ -233,18 +259,18 @@ impl<'a> StagedSocketName<'a> {
 }
 
 impl PlacedSocket {
-    fn discard_abandoned_stages(&self) {
+    fn discard_abandoned_stages(&self, mut report: impl FnMut(SocketStageCleanupFailure)) {
         use nix::errno::Errno;
         use nix::sys::signal::kill;
         use nix::unistd::Pid;
         use std::os::unix::fs::FileTypeExt;
         use std::path::Path;
 
-        let report = |path: &Path, error| {
-            eprintln!(
-                "energy-nexus: socket stage cleanup at {}: {error}",
-                path.display()
-            );
+        let mut report_at = |path: &Path, error| {
+            report(SocketStageCleanupFailure {
+                path: path.to_owned(),
+                error,
+            });
         };
         let directory = self.name.parent().expect("a placed socket has a directory");
         let directory = if directory.as_os_str().is_empty() {
@@ -255,7 +281,7 @@ impl PlacedSocket {
         let entries = match std::fs::read_dir(directory) {
             Ok(entries) => entries,
             Err(error) => {
-                report(directory, error);
+                report_at(directory, error);
                 return;
             }
         };
@@ -264,7 +290,7 @@ impl PlacedSocket {
             let entry = match entry {
                 Ok(entry) => entry,
                 Err(error) => {
-                    report(directory, error);
+                    report_at(directory, error);
                     continue;
                 }
             };
@@ -283,11 +309,11 @@ impl PlacedSocket {
                 Ok(file_type) if file_type.is_socket() => {
                     let path = entry.path();
                     if let Err(error) = remove_file_if_present(&path) {
-                        report(&path, error);
+                        report_at(&path, error);
                     }
                 }
                 Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                    report(&entry.path(), error);
+                    report_at(&entry.path(), error);
                 }
                 _ => {}
             }
@@ -346,14 +372,17 @@ impl PlacesSocket for PlacedSocket {
             Err(error) => Err(error),
         }
     }
-    fn listening(&self) -> std::io::Result<std::os::unix::net::UnixListener> {
+    fn listening(
+        &self,
+        report: impl FnMut(SocketStageCleanupFailure),
+    ) -> std::io::Result<std::os::unix::net::UnixListener> {
         use nix::sys::socket::{
             bind, listen, socket, AddressFamily, Backlog, SockFlag, SockType, UnixAddr,
         };
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::PermissionsExt;
         let temporary = &self.temporary;
-        self.discard_abandoned_stages();
+        self.discard_abandoned_stages(report);
         let descriptor = socket(
             AddressFamily::Unix,
             SockType::Stream,
@@ -532,7 +561,7 @@ mod tests {
                 .path()
                 .join(format!(".energy.sock.{}", std::process::id()))
         );
-        let _listener = placed.claim().unwrap();
+        let _listener = placed.claim(drop).unwrap();
         let metadata = std::fs::symlink_metadata(&name).unwrap();
         assert!(metadata.file_type().is_socket());
         assert_eq!(metadata.permissions().mode() & 0o777, 0o600);
@@ -548,11 +577,11 @@ mod tests {
         let name = runtime.path().join("energy.sock");
         stale(&name);
         let before = std::fs::symlink_metadata(&name).unwrap().ino();
-        let listener = PlacedSocket::at(&name).unwrap().claim().unwrap();
+        let listener = PlacedSocket::at(&name).unwrap().claim(drop).unwrap();
         assert_ne!(std::fs::symlink_metadata(&name).unwrap().ino(), before);
         std::os::unix::net::UnixStream::connect(&name).expect("the replacement listens");
         assert!(
-            PlacedSocket::at(&name).unwrap().claim().is_err(),
+            PlacedSocket::at(&name).unwrap().claim(drop).is_err(),
             "a live socket is refused"
         );
         std::os::unix::net::UnixStream::connect(&name).expect("the live socket still listens");
@@ -560,7 +589,7 @@ mod tests {
         std::fs::write(runtime.path().join("other"), "not a socket").unwrap();
         assert!(PlacedSocket::at(&runtime.path().join("other"))
             .unwrap()
-            .claim()
+            .claim(drop)
             .is_err());
         assert_eq!(names(runtime.path()), ["energy.sock", "other"]);
     }
@@ -606,7 +635,7 @@ mod tests {
         std::fs::write(&regular, b"not a socket").unwrap();
         let symlink = runtime.path().join(format!(".energy.sock.{}", dead_pid()));
         std::os::unix::fs::symlink(&other_socket, &symlink).unwrap();
-        let _listener = placed.claim().unwrap();
+        let _listener = placed.claim(drop).unwrap();
         std::os::unix::net::UnixStream::connect(&name).expect("the name listens");
         assert!(!abandoned.exists());
         assert!(!placed.temporary().exists());

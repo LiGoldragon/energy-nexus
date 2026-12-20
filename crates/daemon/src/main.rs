@@ -30,6 +30,13 @@ use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
+fn journal(message: impl std::fmt::Display) {
+    eprintln!(
+        "{}: {message}",
+        include_str!("journal-prefix.datom").trim_end()
+    );
+}
+
 struct Nexus {
     memory: Memory,
     subscribers: Vec<UnixStream>,
@@ -55,20 +62,20 @@ trait Subscribing {
 impl Subscribing for Nexus {
     fn turn_ends_held(&mut self) {
         if let TurnEndSubscription::Mismatched(mismatch) = &self.turn_ends {
-            eprintln!(
-                "energy-nexus: Flow's turn ends reach Energy again, refused since {}",
+            journal(format_args!(
+                "Flow's turn ends reach Energy again, refused since {}",
                 mismatch.since.0 .0
-            );
+            ));
         }
         self.turn_ends = TurnEndSubscription::Held;
     }
     fn turn_ends_refused(&mut self, mismatch: ContractMismatch) {
-        eprintln!(
-            "energy-nexus: STALE: Flow refused the turn-end subscription, contract mismatch: \
+        journal(format_args!(
+            "STALE: Flow refused the turn-end subscription, contract mismatch: \
              Flow speaks {} and Energy {}; no reading is read on a turn end, and every read \
              answers Mismatched with the reading held",
             mismatch.flow_contract.0 .0, mismatch.own_contract.0 .0
-        );
+        ));
         if !matches!(self.turn_ends, TurnEndSubscription::Mismatched(_)) {
             self.turn_ends = TurnEndSubscription::Mismatched(mismatch);
         }
@@ -136,9 +143,9 @@ fn report_missing_setting(provider: &Provider) {
         Provider::Codex => "CodexProgram",
         Provider::Claude => "Credentials",
     };
-    eprintln!(
-        "energy-nexus: no {setting} configured; set it with energy-nexus-meta 'Configure.{setting}.<path>'"
-    );
+    journal(format_args!(
+        "no {setting} configured; set it with energy-nexus-meta 'Configure.{setting}.<path>'"
+    ));
 }
 impl Nexus {
     /// Saves the candidate memory and only then makes it the memory in use:
@@ -295,10 +302,10 @@ impl Acting for Nexus {
     fn read(&mut self, provider: Provider) -> Output {
         let now = (self.now)();
         if let Some(until) = self.withheld_until(&provider, now) {
-            eprintln!(
-                "energy-nexus: {provider:?} not read until {until}, as it said; answering with {}",
+            journal(format_args!(
+                "{provider:?} not read until {until}, as it said; answering with {}",
                 self.held(&provider, now)
-            );
+            ));
             return self.recall(provider);
         }
         match self.attempt(Operation::Reading(provider.clone())) {
@@ -349,10 +356,10 @@ impl Acting for Nexus {
             // The fresh reading failed: the reading held answers, its own
             // instant its age; the provider is down only when none is held.
             OperationOutcome::Failed(Refused::ProviderDown(down)) => {
-                eprintln!(
-                    "energy-nexus: {down:?} reading failed; answering with {}",
+                journal(format_args!(
+                    "{down:?} reading failed; answering with {}",
                     self.held(&down, now)
-                );
+                ));
                 self.recall(down)
             }
             OperationOutcome::Failed(refused) => Output::Refused(refused),
@@ -419,9 +426,9 @@ fn subscribe(
     let mut stream = match opened {
         Ok(stream) => stream,
         Err(error) => {
-            eprintln!(
-                "energy-nexus: turn ends not subscribed, the translator is unreachable: {error}"
-            );
+            journal(format_args!(
+                "turn ends not subscribed, the translator is unreachable: {error}"
+            ));
             return;
         }
     };
@@ -445,10 +452,10 @@ fn subscribe(
             }
             Some(EmissionOutput::TurnEnded(end)) => Event::TurnEnded(end),
             _ => {
-                eprintln!(
-                    "energy-nexus: the translator closed Flow's turn ends; window resets and \
+                journal(format_args!(
+                    "the translator closed Flow's turn ends; window resets and \
                      questions still read"
-                );
+                ));
                 return;
             }
         };
@@ -484,24 +491,24 @@ impl Serving for Place {
             std::io::Error::new(std::io::ErrorKind::InvalidData, refusal.to_string())
         })?;
         if !matches!(programs_archive, ProgramsArchive::Absent) {
-            eprintln!("energy-nexus: {programs_archive}");
+            journal(programs_archive);
         }
         if let energy_nexus_wire::Admission::Upgraded(earlier, _) = &admission {
-            eprintln!("energy-nexus: {} upgraded from {earlier}", path.display());
+            journal(format_args!("{} upgraded from {earlier}", path.display()));
         }
         let Upgrade { memory, uncarried } = Upgrade::from(admission);
         for held in &uncarried {
             match held {
                 NotCarried::Reminder(reminder) => {
-                    eprintln!(
-                        "energy-nexus: reminder not carried, its recipient names no faculty and \
+                    journal(format_args!(
+                        "reminder not carried, its recipient names no faculty and \
                          Flow names a flow by its faculty: {reminder}; set it again on the new \
                          wire with the faculty that serves it: energy-nexus-meta \
                          'Configure.Reminder.{{ <Provider> <Level> {{ <Role> <Domain> }} }}'"
-                    );
+                    ));
                 }
                 NotCarried::Instant(_) | NotCarried::WindowTarget(_) => {
-                    eprintln!("energy-nexus: {held}")
+                    journal(held);
                 }
             }
         }
@@ -509,8 +516,8 @@ impl Serving for Place {
         own.remove_at_stop()?;
         // Each socket appears at its name only once it listens, replacing a
         // stale one a crashed daemon left there.
-        let public = public_socket.claim()?;
-        let meta = meta_socket.claim()?;
+        let public = public_socket.claim(journal)?;
+        let meta = meta_socket.claim(journal)?;
         let latest = [Provider::Claude, Provider::Codex]
             .iter()
             .filter_map(|provider| memory.latest(provider))
@@ -531,7 +538,7 @@ impl Serving for Place {
         std::thread::spawn(move || runtime.block_on(schedule.run()));
         // Both sockets listen and Memory is loaded.
         if let Err(error) = Readiness::announce_ready() {
-            eprintln!("readiness not announced: {error}");
+            journal(format_args!("readiness not announced: {error}"));
         }
         // The translator's unit is ordered before this one: its readiness
         // came first, so the subscription finds it, and its opening, the

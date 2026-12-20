@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.9.18 — Give each Energy process its own journal prefix
+
+The daemon and translator label their journal messages, including
+readiness and socket stage cleanup, from one name per process. The
+wire crate reports cleanup failures to its caller without writing a
+journal line. No contract or Memory format change.
+
 ## 0.9.17 — Name Energy Memory siblings and test canonical socket stages
 
 Energy derives the Memory lock and staged write paths from its Memory

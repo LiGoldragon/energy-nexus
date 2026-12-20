@@ -88,7 +88,7 @@ fn ask(place: &Place, input: Input) -> Output {
 /// Flow's socket at the place as every Nexus at it places its own: made
 /// under a temporary name, its mode set, listening, then moved to its name.
 fn flow_binds(socket: &std::path::Path) -> UnixListener {
-    PlacedSocket::at(socket).unwrap().claim().unwrap()
+    PlacedSocket::at(socket).unwrap().claim(drop).unwrap()
 }
 
 /// One subscription Flow takes, with its query.
