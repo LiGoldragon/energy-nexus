@@ -1,9 +1,8 @@
 //! The translator at a place shared with other Nexuses: it finds the place's
 //! directories, makes only its own sockets in them, announces readiness
 //! once they listen, and removes only those sockets when it is stopped.
-//! Every wait here is on an event, READY=1 or the child's exit, and each is
-//! bounded by EVENT_WAIT: a translator that never announces or never exits fails
-//! the test there.
+//! The waits for READY=1, the readiness failure line, the emission reply,
+//! and the child's exit are bounded by EVENT_WAIT.
 use energy_nexus_wire::{Place, PlaceName, SocketPathing};
 use nix::sys::signal::{kill, Signal};
 use nix::unistd::Pid;
@@ -132,6 +131,78 @@ fn a_translator_announces_readiness_once_its_sockets_listen() {
             .unwrap_or_else(|error| panic!("{} listens at readiness: {error}", socket.display()));
     }
     assert!(running.stop().success());
+}
+
+#[test]
+fn a_missing_notify_socket_is_reported_in_the_translators_journal() {
+    use std::io::{BufRead, BufReader};
+    use std::os::fd::OwnedFd;
+
+    let shared = SharedPlace::declared();
+    let notify_path = shared.place.runtime.join("notify.sock");
+    let (errors, journal) = UnixStream::pair().unwrap();
+    errors.set_read_timeout(Some(EVENT_WAIT)).unwrap();
+    let child = SharedPlace::command(&shared.place)
+        .env("NOTIFY_SOCKET", notify_path)
+        .stderr(Stdio::from(OwnedFd::from(journal)))
+        .spawn()
+        .unwrap();
+    let running = Running::started(child);
+
+    let mut report = String::new();
+    let received = BufReader::new(&errors).read_line(&mut report);
+    assert!(running.stop().success());
+    received.expect("read the translator's readiness failure");
+    assert!(
+        report.starts_with("energy-translator: readiness not announced: "),
+        "{report:?}"
+    );
+}
+
+#[test]
+fn a_failed_claude_reading_is_reported_in_the_translators_journal() {
+    use energy_nexus_emission::{
+        Cause, ClaudeUsage, Emission, Failure, Input, Observation, Outcome, Output,
+    };
+    use energy_nexus_wire::Framing;
+    use signal::{ByteViewable, Restorable, Signal, Signalizable};
+    use signal_energy_nexus::ClaudeCredentials;
+    use std::io::Read;
+
+    let shared = SharedPlace::declared();
+    // The credentials path is absent, so the reading fails before an HTTP call.
+    let credentials = shared.place.state.join("claude-credentials.json");
+    let request = Input::Emit(Emission::ClaudeUsage(ClaudeUsage {
+        claude_credentials: ClaudeCredentials(credentials.to_str().unwrap().to_owned()),
+    }))
+    .signalize()
+    .unwrap();
+
+    let (running, errors) = shared.launch(Stdio::piped());
+    let reply = (|| {
+        let mut socket = UnixStream::connect(shared.place.emission())?;
+        socket.set_read_timeout(Some(EVENT_WAIT))?;
+        socket.set_write_timeout(Some(EVENT_WAIT))?;
+        socket.write_frame(request.bytes())?;
+        socket.read_frame()
+    })();
+    assert!(running.stop().success());
+
+    let reply = Signal::<Output>::from(reply.unwrap()).restore().unwrap();
+    assert_eq!(
+        reply,
+        Output::Emitted(Outcome::ClaudeUsageObserved(Observation::Down(
+            Failure::of(Cause::CredentialsUnreadable)
+        )))
+    );
+    let mut report = String::new();
+    errors.unwrap().read_to_string(&mut report).unwrap();
+    assert_eq!(report.lines().count(), 1, "{report:?}");
+    assert!(
+        report.starts_with("energy-translator: Claude reading failed: ")
+            && report.contains("CredentialsUnreadable"),
+        "{report:?}"
+    );
 }
 
 #[test]

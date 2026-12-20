@@ -4,6 +4,21 @@ pub use memory::{
     discard_staged_memory, Admission, Earlier, Envelope, MemoryRefusal, Persisted, Upgrade,
 };
 
+/// Writes journal lines under the process name supplied by its caller.
+pub struct Journal {
+    prefix: &'static str,
+}
+
+impl Journal {
+    pub const fn new(prefix: &'static str) -> Self {
+        Self { prefix }
+    }
+
+    pub fn write(&self, message: impl std::fmt::Display) {
+        eprintln!("{}: {message}", self.prefix.trim_end());
+    }
+}
+
 fn remove_file_if_present(path: &std::path::Path) -> std::io::Result<()> {
     match std::fs::remove_file(path) {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

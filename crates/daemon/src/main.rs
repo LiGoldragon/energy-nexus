@@ -14,9 +14,9 @@ use energy_nexus_emission::{
     Output as EmissionOutput, Send, SendFault,
 };
 use energy_nexus_wire::{
-    discard_staged_memory, AnnouncesReadiness, Declared, Framing, MemoryPathing, MemoryRefusal,
-    OwnedSockets, OwningSockets, Persisted, Place, PlacedSocket, PlacesSocket, Readiness,
-    SocketPathing, Upgrade,
+    discard_staged_memory, AnnouncesReadiness, Declared, Framing, Journal, MemoryPathing,
+    MemoryRefusal, OwnedSockets, OwningSockets, Persisted, Place, PlacedSocket, PlacesSocket,
+    Readiness, SocketPathing, Upgrade,
 };
 use meta_signal_energy_nexus::ConfigureRefused;
 use schedule::{Clock, Event, Reads, Schedule, WallClock};
@@ -30,12 +30,7 @@ use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 
-fn journal(message: impl std::fmt::Display) {
-    eprintln!(
-        "{}: {message}",
-        include_str!("journal-prefix.datom").trim_end()
-    );
-}
+const JOURNAL: Journal = Journal::new(include_str!("journal-prefix.datom"));
 
 struct Nexus {
     memory: Memory,
@@ -62,7 +57,7 @@ trait Subscribing {
 impl Subscribing for Nexus {
     fn turn_ends_held(&mut self) {
         if let TurnEndSubscription::Mismatched(mismatch) = &self.turn_ends {
-            journal(format_args!(
+            JOURNAL.write(format_args!(
                 "Flow's turn ends reach Energy again, refused since {}",
                 mismatch.since.0 .0
             ));
@@ -70,7 +65,7 @@ impl Subscribing for Nexus {
         self.turn_ends = TurnEndSubscription::Held;
     }
     fn turn_ends_refused(&mut self, mismatch: ContractMismatch) {
-        journal(format_args!(
+        JOURNAL.write(format_args!(
             "STALE: Flow refused the turn-end subscription, contract mismatch: \
              Flow speaks {} and Energy {}; no reading is read on a turn end, and every read \
              answers Mismatched with the reading held",
@@ -143,7 +138,7 @@ fn report_missing_setting(provider: &Provider) {
         Provider::Codex => "CodexProgram",
         Provider::Claude => "Credentials",
     };
-    journal(format_args!(
+    JOURNAL.write(format_args!(
         "no {setting} configured; set it with energy-nexus-meta 'Configure.{setting}.<path>'"
     ));
 }
@@ -302,7 +297,7 @@ impl Acting for Nexus {
     fn read(&mut self, provider: Provider) -> Output {
         let now = (self.now)();
         if let Some(until) = self.withheld_until(&provider, now) {
-            journal(format_args!(
+            JOURNAL.write(format_args!(
                 "{provider:?} not read until {until}, as it said; answering with {}",
                 self.held(&provider, now)
             ));
@@ -356,7 +351,7 @@ impl Acting for Nexus {
             // The fresh reading failed: the reading held answers, its own
             // instant its age; the provider is down only when none is held.
             OperationOutcome::Failed(Refused::ProviderDown(down)) => {
-                journal(format_args!(
+                JOURNAL.write(format_args!(
                     "{down:?} reading failed; answering with {}",
                     self.held(&down, now)
                 ));
@@ -426,7 +421,7 @@ fn subscribe(
     let mut stream = match opened {
         Ok(stream) => stream,
         Err(error) => {
-            journal(format_args!(
+            JOURNAL.write(format_args!(
                 "turn ends not subscribed, the translator is unreachable: {error}"
             ));
             return;
@@ -452,7 +447,7 @@ fn subscribe(
             }
             Some(EmissionOutput::TurnEnded(end)) => Event::TurnEnded(end),
             _ => {
-                journal(format_args!(
+                JOURNAL.write(format_args!(
                     "the translator closed Flow's turn ends; window resets and \
                      questions still read"
                 ));
@@ -491,16 +486,16 @@ impl Serving for Place {
             std::io::Error::new(std::io::ErrorKind::InvalidData, refusal.to_string())
         })?;
         if !matches!(programs_archive, ProgramsArchive::Absent) {
-            journal(programs_archive);
+            JOURNAL.write(programs_archive);
         }
         if let energy_nexus_wire::Admission::Upgraded(earlier, _) = &admission {
-            journal(format_args!("{} upgraded from {earlier}", path.display()));
+            JOURNAL.write(format_args!("{} upgraded from {earlier}", path.display()));
         }
         let Upgrade { memory, uncarried } = Upgrade::from(admission);
         for held in &uncarried {
             match held {
                 NotCarried::Reminder(reminder) => {
-                    journal(format_args!(
+                    JOURNAL.write(format_args!(
                         "reminder not carried, its recipient names no faculty and \
                          Flow names a flow by its faculty: {reminder}; set it again on the new \
                          wire with the faculty that serves it: energy-nexus-meta \
@@ -508,7 +503,7 @@ impl Serving for Place {
                     ));
                 }
                 NotCarried::Instant(_) | NotCarried::WindowTarget(_) => {
-                    journal(held);
+                    JOURNAL.write(held);
                 }
             }
         }
@@ -516,8 +511,8 @@ impl Serving for Place {
         own.remove_at_stop()?;
         // Each socket appears at its name only once it listens, replacing a
         // stale one a crashed daemon left there.
-        let public = public_socket.claim(journal)?;
-        let meta = meta_socket.claim(journal)?;
+        let public = public_socket.claim(|failure| JOURNAL.write(failure))?;
+        let meta = meta_socket.claim(|failure| JOURNAL.write(failure))?;
         let latest = [Provider::Claude, Provider::Codex]
             .iter()
             .filter_map(|provider| memory.latest(provider))
@@ -538,7 +533,7 @@ impl Serving for Place {
         std::thread::spawn(move || runtime.block_on(schedule.run()));
         // Both sockets listen and Memory is loaded.
         if let Err(error) = Readiness::announce_ready() {
-            journal(format_args!("readiness not announced: {error}"));
+            JOURNAL.write(format_args!("readiness not announced: {error}"));
         }
         // The translator's unit is ordered before this one: its readiness
         // came first, so the subscription finds it, and its opening, the

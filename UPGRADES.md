@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.9.19 — Share journal formatting and pin startup and reading diagnostics
+
+The daemon and translator use one wire journal type with their own
+prefix datoms. Tests run each process with an absent notification
+socket and check its readiness failure prefix, and pin the translator's
+journal when a Claude reading fails. No contract or Memory format
+change.
+
 ## 0.9.18 — Give each Energy process its own journal prefix
 
 The daemon and translator label their journal messages, including

@@ -1,9 +1,8 @@
 //! The daemon at a place shared with other Nexuses: it finds the place's
 //! directories, makes only its own sockets in them, announces readiness
 //! once they listen, and removes only those sockets when it is stopped.
-//! Every wait here is on an event, READY=1 or the child's exit, and each is
-//! bounded by EVENT_WAIT: a daemon that never announces or never exits fails
-//! the test there.
+//! The waits for READY=1, the readiness failure line, and the child's exit
+//! are bounded by EVENT_WAIT.
 mod support;
 
 use energy_nexus_test_fixtures::PROOF_OF_CONCEPT_MEMORY;
@@ -107,6 +106,31 @@ fn a_daemon_announces_readiness_once_its_sockets_listen() {
             .unwrap_or_else(|error| panic!("{} listens at readiness: {error}", socket.display()));
     }
     assert!(running.stop(EVENT_WAIT).success());
+}
+
+#[test]
+fn a_missing_notify_socket_is_reported_in_the_daemons_journal() {
+    use std::io::{BufRead, BufReader};
+    use std::os::fd::OwnedFd;
+
+    let shared = SharedPlace::declared();
+    let notify_path = shared.place.runtime.join("notify.sock");
+    let (errors, journal) = UnixStream::pair().unwrap();
+    errors.set_read_timeout(Some(EVENT_WAIT)).unwrap();
+    let running = DaemonProcess::spawn(
+        SharedPlace::command(&shared.place)
+            .env("NOTIFY_SOCKET", notify_path)
+            .stderr(Stdio::from(OwnedFd::from(journal))),
+    );
+
+    let mut report = String::new();
+    let received = BufReader::new(&errors).read_line(&mut report);
+    assert!(running.stop(EVENT_WAIT).success());
+    received.expect("read the daemon's readiness failure");
+    assert!(
+        report.starts_with("energy-nexus: readiness not announced: "),
+        "{report:?}"
+    );
 }
 
 #[test]

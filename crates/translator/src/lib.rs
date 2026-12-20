@@ -5,8 +5,8 @@ use energy_nexus_emission::{
     Output as EmissionOutput, RetryAfter, Seconds, Send, SendFault, Status, TurnEnd,
 };
 use energy_nexus_wire::{
-    AnnouncesReadiness, Declared, Framing, OwnedSockets, OwningSockets, Place, PlacedSocket,
-    PlacesSocket, Readiness, SocketPathing,
+    AnnouncesReadiness, Declared, Framing, Journal, OwnedSockets, OwningSockets, Place,
+    PlacedSocket, PlacesSocket, Readiness, SocketPathing,
 };
 use serde_json::{json, Value};
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
@@ -24,12 +24,7 @@ pub mod flow;
 /// `build.rs` refuses a committed file that differs.
 pub mod generated;
 
-fn journal(message: impl std::fmt::Display) {
-    eprintln!(
-        "{}: {message}",
-        include_str!("journal-prefix.datom").trim_end()
-    );
-}
+const JOURNAL: Journal = Journal::new(include_str!("journal-prefix.datom"));
 
 #[derive(Clone, Debug)]
 pub struct Translator {
@@ -71,13 +66,15 @@ impl Translating for Translator {
         // All three sockets listen: the clients and the daemon find the
         // translator serving.
         if let Err(error) = Readiness::announce_ready() {
-            journal(format_args!("readiness not announced: {error}"));
+            JOURNAL.write(format_args!("readiness not announced: {error}"));
         }
         listening.run();
         Ok(())
     }
     fn bind(&self) -> std::io::Result<Listening> {
-        let placed = |name: std::path::PathBuf| PlacedSocket::at(&name)?.claim(journal);
+        let placed = |name: std::path::PathBuf| {
+            PlacedSocket::at(&name)?.claim(|failure| JOURNAL.write(failure))
+        };
         Ok(Listening {
             translator: self.clone(),
             public: placed(self.place.public_translator())?,
@@ -294,7 +291,7 @@ impl Translator {
         match flow::NotifiesFlow::notify(&notice, &self.flow_socket(), self.greeting_wait) {
             Ok(()) => Delivery::Sent,
             Err(failure) => {
-                journal(format_args!(
+                JOURNAL.write(format_args!(
                     "Flow did not admit the notice to {:?}, «{}»: {failure}",
                     notice.recipient, notice.text
                 ));
@@ -606,7 +603,7 @@ fn retry_after_seconds(value: &str, now: i64) -> Option<i64> {
 /// A reading that failed: logged on one line, with its cause, status and
 /// `retry-after`, and answered as the provider down.
 fn down(provider: Provider, failure: Failure) -> Observation {
-    journal(down_line(&provider, &failure));
+    JOURNAL.write(down_line(&provider, &failure));
     Observation::Down(failure)
 }
 /// The journal's line for a failed reading, its failure as a compact datom.
