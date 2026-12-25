@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.9.20 — Restore turn-end reads on Flow 0.104.3
+
+The translator greets Flow's ordinary Signal 0.91.0 at the running
+revision, reads its turn-end frames, and sends reminders to named
+targets on that contract. Energy's own contracts and Memory format
+do not change. `energy-pace` marks readings older than a day stale.
+
 ## 0.9.19 — Share journal formatting and pin startup and reading diagnostics
 
 The daemon and translator use one wire journal type with their own

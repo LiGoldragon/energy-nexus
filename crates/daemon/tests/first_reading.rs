@@ -11,6 +11,7 @@ use energy_nexus_translator::{Translating, Translator};
 use energy_nexus_wire::{
     Admission, Framing, MemoryPathing, Persisted, Place, PlaceName, SocketPathing,
 };
+use running_flow as signal_flow;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use signal_energy_nexus::{Call, Caller, Input, Output, Provider};
 use std::io::{Read, Write};
@@ -106,9 +107,10 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
         let _ = subscribed.send(query);
         opening.recv().unwrap();
         let codex_end = signal_flow::TurnEnd {
-            faculty: signal_flow::Faculty {
-                role: flow_ethos::Role::Code,
-                domain: flow_ethos::OpenEnum::named("energyNexus", ()).unwrap(),
+            address: signal_flow::Address {
+                aspect: signal_flow::Aspect::Mind,
+                topic: signal_flow::Topic("energyNexus".into()),
+                model: signal_flow::Model::Sol,
             },
             harness_kind: signal_flow::HarnessKind::Codex,
             flow_id: signal_flow::FlowId("ff3882".into()),

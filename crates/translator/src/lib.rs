@@ -8,6 +8,7 @@ use energy_nexus_wire::{
     AnnouncesReadiness, Declared, Framing, Journal, OwnedSockets, OwningSockets, Place,
     PlacedSocket, PlacesSocket, Readiness, SocketPathing,
 };
+use running_flow as signal_flow;
 use serde_json::{json, Value};
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use signal_energy_nexus::{
@@ -285,7 +286,7 @@ impl Translator {
     /// notice Flow does not admit is told on the journal and is `Down`.
     fn notify(&self, recipient: &signal_energy_nexus::Recipient, text: String) -> Delivery {
         let notice = flow::Notice {
-            recipient: recipient.0.clone(),
+            recipient: recipient.clone(),
             text,
         };
         match flow::NotifiesFlow::notify(&notice, &self.flow_socket(), self.greeting_wait) {
@@ -907,9 +908,12 @@ mod tests {
             visible_delivery_state: signal_flow::VisibleDeliveryState::Queued,
         })
     }
-    fn notice_to(recipient: &signal_energy_nexus::Recipient, text: &str) -> signal_flow::Input {
+    fn notice_to(text: &str) -> signal_flow::Input {
         signal_flow::Input::Send(signal_flow::TargetedRequest {
-            faculty: recipient.0.clone(),
+            target: signal_flow::Target::Named(signal_flow::Faculty {
+                role: running_flow_ethos::Role::Code,
+                domain: running_flow_ethos::OpenEnum::named("EnergyNexus", ()).unwrap(),
+            }),
             sendable_request: signal_flow::SendableRequest::Notice(text.into()),
         })
     }
@@ -928,7 +932,7 @@ mod tests {
         assert_eq!(
             sent.recv_timeout(std::time::Duration::from_secs(5))
                 .unwrap(),
-            notice_to(&recipient(), "Energy Codex is Low."),
+            notice_to("Energy Codex is Low."),
             "the reminder is Flow's typed Send of a Notice to the recipient's faculty"
         );
     }
@@ -946,17 +950,21 @@ mod tests {
         assert_eq!(
             sent.recv_timeout(std::time::Duration::from_secs(5))
                 .unwrap(),
-            notice_to(
-                &recipient(),
-                "Energy Claude Session is spent out: a fault in the pace of work."
-            )
+            notice_to("Energy Claude Session is spent out: a fault in the pace of work.")
         );
     }
     #[test]
     fn a_notice_flow_does_not_admit_is_down() {
         let directory = tempfile::tempdir().unwrap();
         let translator = placed(directory.path());
-        let sent = flow_answering(&translator, signal_flow::Output::Down(recipient().0));
+        let sent = flow_answering(
+            &translator,
+            signal_flow::Output::Down(signal_flow::Address {
+                aspect: signal_flow::Aspect::Mind,
+                topic: signal_flow::Topic("energyNexus".into()),
+                model: signal_flow::Model::Sol,
+            }),
+        );
         let delivery = Send {
             recipient: recipient(),
             provider: Provider::Codex,
@@ -1029,9 +1037,10 @@ mod tests {
     }
     fn flow_turn_end(harness_kind: signal_flow::HarnessKind, domain: &str) -> signal_flow::TurnEnd {
         signal_flow::TurnEnd {
-            faculty: signal_flow::Faculty {
-                role: flow_ethos::Role::Design,
-                domain: flow_ethos::OpenEnum::named(domain, ()).unwrap(),
+            address: signal_flow::Address {
+                aspect: signal_flow::Aspect::Mind,
+                topic: signal_flow::Topic(domain.into()),
+                model: signal_flow::Model::Sol,
             },
             harness_kind,
             flow_id: signal_flow::FlowId("ff3882".into()),

@@ -13,7 +13,7 @@ The processes stay separated:
 - `energy-nexus-daemon` owns typed Memory, Operation, public Signal, and meta Signal.
 - `energy-translator` alone holds provider API words, JSON, credential contents, Datom, process calls, and reminder prose.
 - `energy-nexus` and `energy-nexus-meta` are text-only clients.
-- `energy-pace` shows both providers' usage per period, target, standing, hours left, useful hours left, and the share per useful hour.
+- `energy-pace` shows both providers' usage per period, target, standing, hours left, useful hours left, and the share per useful hour. It marks a reading older than a day as stale.
 
 All process-to-process traffic behind the translator is length-prefixed, validated rkyv signal. A place names an instance; its runtime and state paths are passed once when its processes start. The text clients take the datom and nothing else: the place is their configuration's, one datom at `$XDG_CONFIG_HOME/nexus/energy-nexus.datom` (`~/.config/nexus/energy-nexus.datom` when the variable is unset or empty), `CliConfiguration.{ PlaceName }`, and the place name is resolved below the standard XDG runtime and state roots. No place is typed: a second argument is refused. A configuration that is missing, cannot be read or names no place is a typed refusal naming the file (`Missing.<path>`, `Unreadable.{ <path> <reason> }`, `Invalid.{ <path> <reason> }`, exit 2), and nothing is sent.
 
@@ -53,6 +53,6 @@ Energy reads a provider on three events and never on an interval:
 
 When nothing happens, nothing is read.
 
-A reminder, and a Session spent out, is a Notice the translator sends to the Flow Nexus at the place as Signal on `flow.sock`, as the turn-end subscription is: a connection of its own, the same greeting, one `Send.{ <recipient> Notice.«…» }` of signal-flow 0.93.0 (the contract inside the `flow` repository, Flow 0.99.0), the recipient a faculty, `{ Role Domain }`, as `{ Code energyNexus }`, and Flow's one answer, each read waiting the greeting wait. `SendAccepted` is the notice sent; any other answer, a refused greeting or no Flow at the place is the notice down, told on the translator's journal. No Flow program is configured or run: the translator sends directly to Flow's socket.
+A reminder, and a Session spent out, is a Notice the translator sends to the Flow Nexus at the place as Signal on `flow.sock`, as the turn-end subscription is: a connection of its own, the same greeting, one `Send.{ <recipient> Notice.«…» }` on signal-flow 0.91.0 as served by Flow 0.104.3. The translator sends the recipient as a named target, `{ Role Domain }`, capitalizing the initial of each stored faculty word to match Flow. Each read of Flow's reply waits the configured greeting wait. `SendAccepted` is the notice sent; any other answer, a refused greeting or no Flow at the place is the notice down, told on the translator's journal. No Flow program is configured or run: the translator sends directly to Flow's socket.
 
 An explicit `Redeem.Codex` is treated as evidence that work is waiting. It never redeems a later available reset while an earlier one stands. Tests use recorded provider documents and a fake Flow peer; they do not read live providers or consume a real reset.

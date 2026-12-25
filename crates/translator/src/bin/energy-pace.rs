@@ -31,8 +31,8 @@ fn read(client: &Translator, provider: Provider) -> Result<signal_energy_nexus::
 }
 
 /// When the reading was read, and how long ago, in the system's zone; and,
-/// when Flow's turn ends do not reach the Nexus, that the reading is stale
-/// and since when.
+/// when the reading is more than a day old, or when Flow's turn ends do
+/// not reach the Nexus, that the reading is stale.
 fn when(read: &signal_energy_nexus::Read_Data) {
     let zone = jiff::tz::TimeZone::system();
     let local = |seconds: i64| match jiff::Timestamp::from_second(seconds) {
@@ -43,7 +43,8 @@ fn when(read: &signal_energy_nexus::Read_Data) {
         Err(_) => format!("instant {seconds}"),
     };
     let at = read.reading.at.0 .0;
-    let age = jiff::Timestamp::now().as_second() - at;
+    let age = jiff::Timestamp::now().as_second().saturating_sub(at);
+    let stale = age > jiff::SignedDuration::from_hours(24).as_secs();
     let age = if age < 3_600 {
         format!("{} minutes", age / 60)
     } else {
@@ -51,16 +52,16 @@ fn when(read: &signal_energy_nexus::Read_Data) {
     };
     match &read.turn_end_subscription {
         TurnEndSubscription::Held => {
+            let old = if stale { " STALE:" } else { "" };
             println!(
-                "{:?} read at {}, {age} ago.",
+                "{:?}{old} read at {}, {age} ago.",
                 read.reading.provider,
                 local(at)
             )
         }
         TurnEndSubscription::Mismatched(mismatch) => println!(
             "{:?} STALE: read at {}, {age} ago. Flow has refused Energy's turn-end subscription \
-             since {}, contract mismatch (Flow {}, Energy {}): no reading is taken until both \
-             speak one contract.",
+             since {}, contract mismatch (Flow {}, Energy {}): turn ends cannot refresh it.",
             read.reading.provider,
             local(at),
             local(mismatch.since.0 .0),

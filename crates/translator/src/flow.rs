@@ -24,6 +24,7 @@ use energy_nexus_emission::Output as EmissionOutput;
 use energy_nexus_wire::Framing;
 use nix::sys::epoll::{Epoll, EpollCreateFlags, EpollEvent, EpollFlags, EpollTimeout};
 use nix::sys::inotify::{AddWatchFlags, InitFlags, Inotify};
+use running_flow as signal_flow;
 use signal::{ByteViewable, Signalizable};
 use signal_energy_nexus::{ContractMismatch, FlowContract, Instant, OwnContract, Since};
 use signal_flow::Contracted;
@@ -204,7 +205,7 @@ impl GreetsFlowNexus for UnixStream {
 pub trait SubscribesToFlow: Send + 'static {
     fn subscribe(&self, socket: &Path) -> Result<UnixStream, SubscriptionFailure>;
 }
-/// The subscription as Flow 0.56 takes it (signal-flow 64): the greeting,
+/// The subscription as Flow takes it: the greeting,
 /// whose receipt each read waits for `greeting_wait`, then `Observe.TurnEnds`.
 pub struct ObserveTurnEnds {
     pub greeting_wait: GreetingWait,
@@ -226,12 +227,26 @@ impl SubscribesToFlow for ObserveTurnEnds {
 /// A connection of its own carries the greeting, one `Send` and Flow's one
 /// answer; `SendAccepted` is the notice admitted.
 pub struct Notice {
-    pub recipient: signal_flow::Faculty,
+    pub recipient: signal_energy_nexus::Recipient,
     pub text: String,
 }
+
+/// Energy's stored faculty names predate Flow's capitalized variant words.
+fn running_word<E: running_flow_ethos::OpenEnum<Carried = ()>>(
+    word: &str,
+) -> Result<E, running_flow_ethos::OpenEnumRefusal> {
+    let mut word = word.to_owned();
+    if let Some(initial) = word.get_mut(..1) {
+        initial.make_ascii_uppercase();
+    }
+    E::named(&word, ())
+}
+
 /// Why Flow did not admit a notice.
 #[derive(Debug)]
 pub enum NoticeFailure {
+    /// The stored recipient's words cannot be read as Flow variant names.
+    Recipient(running_flow_ethos::OpenEnumRefusal),
     /// The connection was not greeted: Flow absent, or on another contract.
     Ungreeted(SubscriptionFailure),
     /// The `Send` was not written, or no answer was read within the wait.
@@ -242,6 +257,7 @@ pub enum NoticeFailure {
 impl std::fmt::Display for NoticeFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Recipient(failure) => write!(formatter, "recipient word refused: {failure:?}"),
             Self::Ungreeted(failure) => write!(formatter, "not greeted: {failure}"),
             Self::Unanswered(reason) => write!(formatter, "unanswered: {reason}"),
             Self::NotAdmitted(answer) => write!(formatter, "not admitted: {answer}"),
@@ -256,8 +272,15 @@ pub trait NotifiesFlow {
 }
 impl NotifiesFlow for Notice {
     fn notify(&self, socket: &Path, wait: GreetingWait) -> Result<(), NoticeFailure> {
+        use flow_ethos::OpenEnum as _;
+        let faculty = &self.recipient.0;
         let send = signal_flow::Input::Send(signal_flow::TargetedRequest {
-            faculty: self.recipient.clone(),
+            target: signal_flow::Target::Named(signal_flow::Faculty {
+                role: running_word(faculty.role.variant_name())
+                    .map_err(NoticeFailure::Recipient)?,
+                domain: running_word(faculty.domain.variant_name())
+                    .map_err(NoticeFailure::Recipient)?,
+            }),
             sendable_request: signal_flow::SendableRequest::Notice(self.text.clone()),
         });
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&send)
@@ -734,9 +757,10 @@ mod tests {
 
     fn opening(at: i64) -> Vec<u8> {
         let end = signal_flow::TurnEnd {
-            faculty: signal_flow::Faculty {
-                role: flow_ethos::Role::Design,
-                domain: flow_ethos::OpenEnum::named("core", ()).unwrap(),
+            address: signal_flow::Address {
+                aspect: signal_flow::Aspect::Mind,
+                topic: signal_flow::Topic("core".into()),
+                model: signal_flow::Model::Sol,
             },
             harness_kind: signal_flow::HarnessKind::Claude,
             flow_id: signal_flow::FlowId("ff3882".into()),
@@ -823,9 +847,10 @@ mod tests {
         );
         // A turn end on the new subscription is relayed as before.
         let ended = signal_flow::Output::TurnEnded(signal_flow::TurnEnd {
-            faculty: signal_flow::Faculty {
-                role: flow_ethos::Role::Code,
-                domain: flow_ethos::OpenEnum::named("energyNexus", ()).unwrap(),
+            address: signal_flow::Address {
+                aspect: signal_flow::Aspect::Mind,
+                topic: signal_flow::Topic("energyNexus".into()),
+                model: signal_flow::Model::Sol,
             },
             harness_kind: signal_flow::HarnessKind::Codex,
             flow_id: signal_flow::FlowId("ff3882".into()),

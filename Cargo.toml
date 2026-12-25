@@ -16,11 +16,11 @@ rust-version = "1.89"
 [workspace.dependencies]
 signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84", default-features = false }
 meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "2e1f002f262e406f905cebc9b35042f989dd0a1d", default-features = false }
-# Flow's train (Flow 0.99.0): the in-tree contract the Flow Nexus speaks
-# (signal-flow 0.93.0), whose recipients are faculties, and the Signal, Datom
-# Codec and Protos it is built on, written by the full rev strings Flow
-# writes, so one of each stands in the graph. flow-ethos is the Role and
-# Domain a test builds a faculty from.
+# Energy's public contracts and Memory keep their existing Flow value types.
+# Only the translator and its Flow peers use the contract served on Ouranos.
+running-flow = { package = "signal-flow", git = "https://github.com/LiGoldragon/flow", rev = "2219e1b8f6c96c0a9113b41210115a96e4526b92", default-features = false }
+running-flow-ethos = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "2219e1b8f6c96c0a9113b41210115a96e4526b92", default-features = false }
+# The next two dependencies describe the archived Energy types.
 signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd", default-features = false }
 flow-ethos = { git = "https://github.com/LiGoldragon/flow", rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd", default-features = false }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }

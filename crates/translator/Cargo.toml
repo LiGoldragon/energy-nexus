@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-translator"
-version = "0.9.19"
+version = "0.9.20"
 edition.workspace=true
 rust-version.workspace=true
 build = "build.rs"
@@ -14,7 +14,9 @@ datom = []
 energy-nexus-emission={path="../emission",features=["datom"]}
 energy-nexus-wire={path="../wire"}
 signal-energy-nexus={workspace=true,features=["datom"]}
-signal-flow.workspace=true
+running-flow.workspace=true
+running-flow-ethos.workspace=true
+flow-ethos.workspace=true
 meta-signal-energy-nexus={workspace=true,features=["datom"]}
 signal.workspace=true
 datom-codec.workspace=true
@@ -31,5 +33,4 @@ jiff.workspace=true
 ethos-zero={git="https://github.com/LiGoldragon/ethos-zero",rev="e6081fccf52a60b8facd8f66b79f733f5e093689"}
 
 [dev-dependencies]
-flow-ethos.workspace=true
 nix={version="0.30",features=["socket","signal"]}
