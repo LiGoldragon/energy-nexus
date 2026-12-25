@@ -6,6 +6,7 @@ The translator greets Flow's ordinary Signal 0.91.0 at the running
 revision, reads its turn-end frames, and sends reminders to named
 targets on that contract. Energy's own contracts and Memory format
 do not change. `energy-pace` marks readings older than a day stale.
+A reminder recipient still uses Energy’s old spelling: `Configure.Reminder.{ Codex Low { Code energy } }` is valid, while `{ Code Energy }` is refused. When upgrading from 0.8.0, use `Configure.CodexProgram.<path>`, not `Configure.Program.{ Codex <path> }`.
 
 ## 0.9.19 — Share journal formatting and pin startup and reading diagnostics
 
