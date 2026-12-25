@@ -101,7 +101,7 @@ fn settings() -> Vec<Set> {
         }),
         Set::RedeemExpiring(Minutes(720)),
         Set::RedeemUsedAtLeast(Percent(3)),
-        Set::Target(ProviderTarget {
+        Set::ProviderTarget(ProviderTarget {
             provider: Provider::Codex,
             target: Target::SpendBy(SpendBy_Data {
                 hours: Hours(48),

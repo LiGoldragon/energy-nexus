@@ -1,6 +1,6 @@
 [package]
 name="energy-nexus-daemon"
-version = "0.9.19"
+version = "0.9.20"
 edition.workspace=true
 rust-version.workspace=true
 

@@ -16,10 +16,11 @@ mod usefulness;
 pub use usefulness::{ScheduleChecking, SpanReading, UsefulTime};
 
 use energy_nexus_wire::{Earlier, Envelope, Persisted, Upgrade};
-use meta_signal_energy_nexus::{ConfigureRefused, ProviderTarget, Set};
+use meta_signal_energy_nexus::{ConfigureRefused, ProviderTarget, RuleRefused as SettingRule, Set};
+use usefulness::percent;
 use signal_energy_nexus::{
     Baseline, Expected, Hours, HoursLeft, Instant, Left, Level, Minutes, Name, Pace, PerUsefulHour,
-    Percent, Provider, Reading, Recipient, Reminder, Reset, ResetStatus, Standing, Target,
+    Percent, Provider, Reading, Recipient, Reminder, Reset, ResetStatus, RuleRefused as RedeemRule, Standing, Target,
     Threshold, Used, UsefulLeft,
 };
 
@@ -79,50 +80,54 @@ impl Default for Memory {
 }
 /// The rules a record's content keeps.
 pub trait Validating {
-    fn validate(&self) -> Result<(), String>;
+    fn validate(&self) -> Result<(), SettingRule>;
 }
 impl Validating for Target {
     /// A target short of whole spends between none and all of its window, and
     /// falls a whole number of hours, none or more, before the window resets;
     /// a window shorter than that is known only where the pace is computed.
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), SettingRule> {
         match self {
             Target::Even => Ok(()),
             Target::SpendBy(spend) if spend.hours.0 < 0 => {
-                Err("a target's hours before the reset must not be negative".into())
+                Err(SettingRule::HoursNegative)
             }
-            Target::SpendBy(spend) if !(0..=100).contains(&spend.percent.0) => {
-                Err("a target's percent must be between 0 and 100".into())
-            }
-            Target::SpendBy(_) => Ok(()),
+            Target::SpendBy(spend) => percent(spend.percent.0),
         }
     }
 }
 impl Validating for signal_energy_nexus::TimeZone {
     /// A configured zone is a name the zone database knows.
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), SettingRule> {
         jiff::tz::TimeZone::get(&self.0)
             .map(|_| ())
-            .map_err(|error| format!("{} is no time zone: {error}", self.0))
+            .map_err(|error| {
+                eprintln!("{error}");
+                SettingRule::UnknownTimeZone
+            })
+    }
+}
+impl Validating for Minutes {
+    fn validate(&self) -> Result<(), SettingRule> {
+        if self.0 > 0 { Ok(()) } else { Err(SettingRule::MinutesNotPositive) }
+    }
+}
+impl Validating for Threshold {
+    fn validate(&self) -> Result<(), SettingRule> {
+        if self.level == Level::Out {
+            return Err(SettingRule::ThresholdOnOut);
+        }
+        percent(self.left.0 .0)
     }
 }
 impl Validating for Configuration {
     /// The rules `Memory::configure` enforces, kept by every memory read or
     /// written.
-    fn validate(&self) -> Result<(), String> {
-        if self.redeem_expiring.0 .0 <= 0 {
-            return Err("minutes must be positive".into());
-        }
-        if !(0..=100).contains(&self.redeem_used_at_least.0 .0) {
-            return Err("percent must be between 0 and 100".into());
-        }
+    fn validate(&self) -> Result<(), SettingRule> {
+        self.redeem_expiring.0.validate()?;
+        percent(self.redeem_used_at_least.0 .0)?;
         for threshold in &self.threshold_vector {
-            if threshold.level == Level::Out || !(0..=100).contains(&threshold.left.0 .0) {
-                return Err(
-                    "Out follows provider allowance; threshold percent must be between 0 and 100"
-                        .into(),
-                );
-            }
+            threshold.validate()?;
         }
         for target in &self.targets.0 {
             target.target.validate()?;
@@ -214,7 +219,7 @@ impl Persisted for Memory {
         rkyv::to_bytes::<rkyv::rancor::Error>(self).map_err(|error| error.to_string())
     }
     fn validate(&self) -> Result<(), String> {
-        self.configuration.validate()
+        self.configuration.validate().map_err(|reason| format!("{reason:?}"))
     }
 }
 
@@ -901,7 +906,7 @@ impl std::fmt::Display for InstantTarget {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RedeemDecision {
     Allowed(Reset),
-    Refused(String),
+    Refused(RedeemRule),
     NoReset,
 }
 
@@ -1101,28 +1106,14 @@ pub trait Configuring {
     fn configure(&mut self, set: Set, now: Instant) -> Result<Set, ConfigureRefused>;
     fn configuration(&self) -> &Configuration;
 }
-/// A refusal in words.
-fn rule(words: impl Into<String>) -> ConfigureRefused {
-    ConfigureRefused::RuleRefused(words.into())
-}
 impl Configuring for Memory {
     fn configure(&mut self, set: Set, now: Instant) -> Result<Set, ConfigureRefused> {
         match &set {
-            Set::RedeemExpiring(value) if value.0 <= 0 => {
-                return Err(rule("minutes must be positive"))
-            }
-            Set::RedeemUsedAtLeast(value) if !(0..=100).contains(&value.0) => {
-                return Err(rule("percent must be between 0 and 100"))
-            }
-            Set::Threshold(value)
-                if value.level == Level::Out || !(0..=100).contains(&value.left.0 .0) =>
-            {
-                return Err(rule(
-                    "Out follows provider allowance; threshold percent must be between 0 and 100",
-                ))
-            }
-            Set::Target(value) => {
-                value.target.validate().map_err(rule)?;
+            Set::RedeemExpiring(value) => value.validate().map_err(ConfigureRefused::RuleRefused)?,
+            Set::RedeemUsedAtLeast(value) => percent(value.0).map_err(ConfigureRefused::RuleRefused)?,
+            Set::Threshold(value) => value.validate().map_err(ConfigureRefused::RuleRefused)?,
+            Set::ProviderTarget(value) => {
+                value.target.validate().map_err(ConfigureRefused::RuleRefused)?;
                 // A target of more hours than the Week window lasts: refused
                 // by the Week window the held reading names (the bound stays
                 // the Week, though the target also paces FableWeek); with no reading
@@ -1144,12 +1135,12 @@ impl Configuring for Memory {
                     }
                 }
             }
-            Set::Span(span) | Set::RemoveSpan(span) => span.check().map_err(rule)?,
+            Set::Span(span) | Set::RemoveSpan(span) => span.check().map_err(ConfigureRefused::RuleRefused)?,
             Set::Override(stretch) | Set::RemoveOverride(stretch) => {
-                stretch.check().map_err(rule)?
+                stretch.check().map_err(ConfigureRefused::RuleRefused)?
             }
-            Set::Baseline(baseline) => baseline.check().map_err(rule)?,
-            Set::TimeZone(zone) => zone.validate().map_err(rule)?,
+            Set::Baseline(baseline) => baseline.check().map_err(ConfigureRefused::RuleRefused)?,
+            Set::TimeZone(zone) => zone.validate().map_err(ConfigureRefused::RuleRefused)?,
             _ => {}
         }
         let set = match set {
@@ -1188,7 +1179,7 @@ impl Configuring for Memory {
             Set::RedeemUsedAtLeast(value) => {
                 self.configuration.redeem_used_at_least = RedeemUsedAtLeast(value)
             }
-            Set::Target(value) => {
+            Set::ProviderTarget(value) => {
                 self.configuration
                     .targets
                     .0
@@ -1219,7 +1210,7 @@ impl Configuring for Memory {
             Set::CodexProgram(path) => {
                 self.configuration.programs.codex_program_option = Some(path)
             }
-            Set::Credentials(path) => {
+            Set::ClaudeCredentials(path) => {
                 self.configuration.programs.claude_credentials_option = Some(path)
             }
         }
@@ -1240,10 +1231,10 @@ pub trait Redeeming {
 impl Redeeming for Memory {
     fn redeem_decision(&self, provider: &Provider, now: i64) -> RedeemDecision {
         if provider != &Provider::Codex {
-            return RedeemDecision::Refused("only Codex supplies resets".into());
+            return RedeemDecision::Refused(RedeemRule::NotCodex);
         }
         let Some(latest) = self.latest(provider) else {
-            return RedeemDecision::Refused("no reading".into());
+            return RedeemDecision::Refused(RedeemRule::NoReading);
         };
         let Some(reset) = latest
             .reading
@@ -1263,14 +1254,14 @@ impl Redeeming for Memory {
             .map(|window| window.used.0 .0)
             .unwrap_or(0);
         let expiring = reset.expires.0 .0 - now <= self.configuration.redeem_expiring.0 .0 * 60;
-        if !latest.reading.allowed.0
-            || (expiring && week_used >= self.configuration.redeem_used_at_least.0 .0)
-        {
+        if !latest.reading.allowed.0 {
             RedeemDecision::Allowed(reset)
+        } else if !expiring {
+            RedeemDecision::Refused(RedeemRule::NotExpiring)
+        } else if week_used < self.configuration.redeem_used_at_least.0 .0 {
+            RedeemDecision::Refused(RedeemRule::NotOut)
         } else {
-            RedeemDecision::Refused(
-                "usage is allowed and the soonest reset is outside the configured rule".into(),
-            )
+            RedeemDecision::Allowed(reset)
         }
     }
 }
@@ -1448,7 +1439,7 @@ mod tests {
         memory.remember(reading(true, 42));
         memory
             .configure(
-                Set::Target(ProviderTarget {
+                Set::ProviderTarget(ProviderTarget {
                     provider: Provider::Codex,
                     target: spend_by(24),
                 }),

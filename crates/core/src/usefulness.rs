@@ -8,6 +8,7 @@
 use crate::Configuration;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
+use meta_signal_energy_nexus::RuleRefused;
 use signal_energy_nexus::{Baseline, FiniteDecimal, Override, Span, Weekday};
 use std::cmp::Reverse;
 
@@ -19,42 +20,42 @@ const DAY: i64 = 86_400;
 /// The rules a setting of the schedule keeps, on `Configure` and on every
 /// memory read or written.
 pub trait ScheduleChecking {
-    fn check(&self) -> Result<(), String>;
+    fn check(&self) -> Result<(), RuleRefused>;
 }
-fn percent(value: i64, what: &str) -> Result<(), String> {
+pub(crate) fn percent(value: i64) -> Result<(), RuleRefused> {
     if (0..=100).contains(&value) {
         Ok(())
     } else {
-        Err(format!("{what} must be between 0 and 100"))
+        Err(RuleRefused::PercentOutOfRange)
     }
 }
 impl ScheduleChecking for Span {
     /// At least one day; hours 0 to 23, From and To apart. A span whose To
     /// is before its From runs past midnight into the next day.
-    fn check(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), RuleRefused> {
         if self.weekday_vector.is_empty() {
-            return Err("a span names at least one day".into());
+            return Err(RuleRefused::NoDays);
         }
         if !(0..=23).contains(&self.from.0 .0) || !(0..=23).contains(&self.to.0 .0) {
-            return Err("a span's hours are between 0 and 23".into());
+            return Err(RuleRefused::HourOutOfRange);
         }
         if self.from.0 .0 == self.to.0 .0 {
-            return Err("a span's From and To are different hours".into());
+            return Err(RuleRefused::EmptySpan);
         }
-        percent(self.usefulness.0 .0, "usefulness")
+        percent(self.usefulness.0 .0)
     }
 }
 impl ScheduleChecking for Override {
-    fn check(&self) -> Result<(), String> {
+    fn check(&self) -> Result<(), RuleRefused> {
         if self.since.0 .0 >= self.until.0 .0 {
-            return Err("an override's Since is before its Until".into());
+            return Err(RuleRefused::EndsBeforeStart);
         }
-        percent(self.usefulness.0 .0, "usefulness")
+        percent(self.usefulness.0 .0)
     }
 }
 impl ScheduleChecking for Baseline {
-    fn check(&self) -> Result<(), String> {
-        percent(self.0 .0, "the baseline")
+    fn check(&self) -> Result<(), RuleRefused> {
+        percent(self.0 .0)
     }
 }
 

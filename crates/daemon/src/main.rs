@@ -18,12 +18,12 @@ use energy_nexus_wire::{
     MemoryRefusal, OwnedSockets, OwningSockets, Persisted, Place, PlacedSocket, PlacesSocket,
     Readiness, SocketPathing, Upgrade,
 };
-use meta_signal_energy_nexus::ConfigureRefused;
+use meta_signal_energy_nexus::{ConfigureRefused, RuleRefused as SettingRule};
 use schedule::{Clock, Event, Reads, Schedule, WallClock};
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
 use signal_energy_nexus::{
     Answerable, Call, Changed_Data, ContractMismatch, Instant, Output, Provider, Read_Data,
-    Refused, Reset, TurnEndSubscription,
+    Refused, Reset, RuleRefused, TurnEndSubscription,
 };
 use state_lock::StateLock;
 use std::collections::HashMap;
@@ -56,7 +56,7 @@ trait Subscribing {
 }
 impl Subscribing for Nexus {
     fn turn_ends_held(&mut self) {
-        if let TurnEndSubscription::Mismatched(mismatch) = &self.turn_ends {
+        if let TurnEndSubscription::ContractMismatch(mismatch) = &self.turn_ends {
             JOURNAL.write(format_args!(
                 "Flow's turn ends reach Energy again, refused since {}",
                 mismatch.since.0 .0
@@ -71,8 +71,8 @@ impl Subscribing for Nexus {
              answers Mismatched with the reading held",
             mismatch.flow_contract.0 .0, mismatch.own_contract.0 .0
         ));
-        if !matches!(self.turn_ends, TurnEndSubscription::Mismatched(_)) {
-            self.turn_ends = TurnEndSubscription::Mismatched(mismatch);
+        if !matches!(self.turn_ends, TurnEndSubscription::ContractMismatch(_)) {
+            self.turn_ends = TurnEndSubscription::ContractMismatch(mismatch);
         }
     }
 }
@@ -171,32 +171,33 @@ impl Nexus {
                 let Some(emission) = emission else {
                     report_missing_setting(&provider);
                     self.withheld.remove(&provider);
-                    return OperationOutcome::Failed(Refused::ProviderDown(provider));
+                    return OperationOutcome::Refused(Refused::ProviderDown(provider));
                 };
                 match self.emit(emission) {
-                    Ok(ExternalOutcome::CodexRateLimitsObserved(Observation::Observed(
+                    Ok(ExternalOutcome::CodexRateLimitsObserved(Observation::Reading(
                         reading,
                     )))
-                    | Ok(ExternalOutcome::ClaudeUsageObserved(Observation::Observed(reading))) => {
+                    | Ok(ExternalOutcome::ClaudeUsageObserved(Observation::Reading(reading))) => {
                         self.withheld.remove(&provider);
-                        OperationOutcome::Read(reading)
+                        OperationOutcome::Reading(reading)
                     }
-                    Ok(ExternalOutcome::CodexRateLimitsObserved(Observation::Down(failure)))
-                    | Ok(ExternalOutcome::ClaudeUsageObserved(Observation::Down(failure))) => {
+                    Ok(ExternalOutcome::CodexRateLimitsObserved(Observation::Failure(failure)))
+                    | Ok(ExternalOutcome::ClaudeUsageObserved(Observation::Failure(failure))) => {
                         self.withhold(&provider, &failure);
-                        OperationOutcome::Failed(Refused::ProviderDown(provider))
+                        OperationOutcome::Refused(Refused::ProviderDown(provider))
                     }
-                    _ => OperationOutcome::Failed(Refused::ProviderDown(provider)),
+                    _ => OperationOutcome::Refused(Refused::ProviderDown(provider)),
                 }
             }
             Operation::Levelling(reading) => {
                 let mut candidate = self.memory.clone();
                 let change = candidate.remember(reading);
                 match self.commit(candidate) {
-                    Ok(()) => OperationOutcome::Levelled(change),
-                    Err(refusal) => OperationOutcome::Failed(Refused::RuleRefused(format!(
-                        "memory not persisted: {refusal}"
-                    ))),
+                    Ok(()) => OperationOutcome::LevelChange(change),
+                    Err(refusal) => {
+                        JOURNAL.write(refusal);
+                        OperationOutcome::Refused(Refused::RuleRefused(RuleRefused::Unrecorded))
+                    }
                 }
             }
             Operation::Reminding(Reminding_Data { reminder, reading }) => {
@@ -208,7 +209,7 @@ impl Nexus {
                     level,
                 })) {
                     Ok(ExternalOutcome::ReminderSent(Delivery::Sent)) => OperationOutcome::Reminded,
-                    _ => OperationOutcome::Failed(Refused::ProviderDown(provider)),
+                    _ => OperationOutcome::Refused(Refused::ProviderDown(provider)),
                 }
             }
             Operation::Faulting(Faulting_Data { recipient, reading }) => {
@@ -218,7 +219,7 @@ impl Nexus {
                     provider: provider.clone(),
                 })) {
                     Ok(ExternalOutcome::FaultSent(Delivery::Sent)) => OperationOutcome::Faulted,
-                    _ => OperationOutcome::Failed(Refused::ProviderDown(provider)),
+                    _ => OperationOutcome::Refused(Refused::ProviderDown(provider)),
                 }
             }
             Operation::Redeeming(provider) => {
@@ -233,7 +234,7 @@ impl Nexus {
                             .clone()
                         else {
                             report_missing_setting(&provider);
-                            return OperationOutcome::Failed(Refused::ProviderDown(provider));
+                            return OperationOutcome::Refused(Refused::ProviderDown(provider));
                         };
                         let key = Idempotency(format!("energy:{}:{}", reset.reset_id.0, now));
                         match self.emit(Emission::CodexConsumeReset(CodexConsumeReset {
@@ -242,17 +243,17 @@ impl Nexus {
                             idempotency: key,
                         })) {
                             Ok(ExternalOutcome::CodexResetConsumed(Consumption::Reset(value))) => {
-                                OperationOutcome::Redeemed(value)
+                                OperationOutcome::Reset(value)
                             }
                             Ok(ExternalOutcome::CodexResetConsumed(
                                 Consumption::AlreadyRedeemed,
-                            )) => OperationOutcome::Redeemed(reset),
-                            _ => OperationOutcome::Failed(Refused::ProviderDown(provider)),
+                            )) => OperationOutcome::Reset(reset),
+                            _ => OperationOutcome::Refused(Refused::ProviderDown(provider)),
                         }
                     }
-                    RedeemDecision::NoReset => OperationOutcome::Failed(Refused::NoReset),
+                    RedeemDecision::NoReset => OperationOutcome::Refused(Refused::NoReset),
                     RedeemDecision::Refused(reason) => {
-                        OperationOutcome::Failed(Refused::RuleRefused(reason))
+                        OperationOutcome::Refused(Refused::RuleRefused(reason))
                     }
                 }
             }
@@ -304,15 +305,15 @@ impl Acting for Nexus {
             return self.recall(provider);
         }
         match self.attempt(Operation::Reading(provider.clone())) {
-            OperationOutcome::Read(reading) => {
+            OperationOutcome::Reading(reading) => {
                 let before = self
                     .memory
                     .latest(&provider)
                     .map(|latest| latest.reading.clone());
                 let levelled = self.attempt(Operation::Levelling(reading.clone()));
-                let OperationOutcome::Levelled(change) = levelled else {
+                let OperationOutcome::LevelChange(change) = levelled else {
                     return match levelled {
-                        OperationOutcome::Failed(refused) => Output::Refused(refused),
+                        OperationOutcome::Refused(refused) => Output::Refused(refused),
                         _ => Output::Refused(Refused::ProviderDown(provider)),
                     };
                 };
@@ -350,21 +351,21 @@ impl Acting for Nexus {
             }
             // The fresh reading failed: the reading held answers, its own
             // instant its age; the provider is down only when none is held.
-            OperationOutcome::Failed(Refused::ProviderDown(down)) => {
+            OperationOutcome::Refused(Refused::ProviderDown(down)) => {
                 JOURNAL.write(format_args!(
                     "{down:?} reading failed; answering with {}",
                     self.held(&down, now)
                 ));
                 self.recall(down)
             }
-            OperationOutcome::Failed(refused) => Output::Refused(refused),
+            OperationOutcome::Refused(refused) => Output::Refused(refused),
             _ => Output::Refused(Refused::ProviderDown(provider)),
         }
     }
     fn redeem(&mut self, provider: Provider) -> Output {
         match self.attempt(Operation::Redeeming(provider)) {
-            OperationOutcome::Redeemed(reset) => Output::Redeemed(reset),
-            OperationOutcome::Failed(refused) => Output::Refused(refused),
+            OperationOutcome::Reset(reset) => Output::Redeemed(reset),
+            OperationOutcome::Refused(refused) => Output::Refused(refused),
             _ => Output::Refused(Refused::NoReset),
         }
     }
@@ -629,15 +630,16 @@ fn serve_meta(mut stream: UnixStream, nexus: Arc<Mutex<Nexus>>) {
             match candidate.configure(set, Instant(WallClock::default().unix_now())) {
                 Ok(applied) => match n.commit(candidate) {
                     Ok(()) => meta_signal_energy_nexus::Output::Configured(applied),
-                    Err(refusal) => meta_signal_energy_nexus::Output::ConfigureRefused(
-                        ConfigureRefused::RuleRefused(format!("memory not persisted: {refusal}")),
-                    ),
+                    Err(refusal) => {
+                        JOURNAL.write(refusal);
+                        meta_signal_energy_nexus::Output::ConfigureRefused(ConfigureRefused::RuleRefused(SettingRule::Unrecorded))
+                    }
                 },
                 Err(refused) => meta_signal_energy_nexus::Output::ConfigureRefused(refused),
             }
         }
         Err(_) => meta_signal_energy_nexus::Output::ConfigureRefused(
-            ConfigureRefused::RuleRefused("memory unavailable".into()),
+            ConfigureRefused::RuleRefused(SettingRule::MemoryUnavailable),
         ),
     };
     if let Ok(signal) = response.signalize() {
@@ -748,7 +750,7 @@ mod tests {
             let listener = std::os::unix::net::UnixListener::bind(nexus.place.emission()).unwrap();
             let calls = Arc::new(Mutex::new(Vec::new()));
             let answer = Arc::new(Mutex::new(ExternalOutcome::CodexRateLimitsObserved(
-                Observation::Down(Failure::of(energy_nexus_emission::Cause::Unreached)),
+                Observation::Failure(Failure::of(energy_nexus_emission::Cause::Unreached)),
             )));
             let (recorded, answering) = (Arc::clone(&calls), Arc::clone(&answer));
             std::thread::spawn(move || {
@@ -872,7 +874,7 @@ mod tests {
         let expected = [
             (
                 "Credentials",
-                Set::Credentials(ClaudeCredentials(path.into())),
+                Set::ClaudeCredentials(ClaudeCredentials(path.into())),
             ),
             ("CodexProgram", codex.clone()),
             ("CodexProgram", codex),
@@ -906,8 +908,8 @@ mod tests {
             ),
         };
         match provider {
-            Provider::Codex => ExternalOutcome::CodexRateLimitsObserved(Observation::Down(failure)),
-            Provider::Claude => ExternalOutcome::ClaudeUsageObserved(Observation::Down(failure)),
+            Provider::Codex => ExternalOutcome::CodexRateLimitsObserved(Observation::Failure(failure)),
+            Provider::Claude => ExternalOutcome::ClaudeUsageObserved(Observation::Failure(failure)),
         }
     }
 
@@ -926,7 +928,7 @@ mod tests {
         held.at = signal_energy_nexus::At(Instant(taken));
         assert!(matches!(
             nexus.attempt(Operation::Levelling(held)),
-            OperationOutcome::Levelled(_)
+            OperationOutcome::LevelChange(_)
         ));
         (nexus, root)
     }
@@ -975,14 +977,14 @@ mod tests {
         nexus.turn_ends_refused(mismatch(4_900));
         assert_eq!(
             carried(&nexus),
-            TurnEndSubscription::Mismatched(mismatch(4_800)),
+            TurnEndSubscription::ContractMismatch(mismatch(4_800)),
             "stale since the first refusal"
         );
         let translator = Translating::at(&nexus);
         translator.answers(down(&Provider::Claude, 429, None));
         assert!(
             matches!(nexus.read(Provider::Claude), Output::Read(read)
-                if read.turn_end_subscription == TurnEndSubscription::Mismatched(mismatch(4_800))),
+                if read.turn_end_subscription == TurnEndSubscription::ContractMismatch(mismatch(4_800))),
             "a read answered with the reading held says it is stale"
         );
         nexus.turn_ends_held();
@@ -1027,7 +1029,7 @@ mod tests {
         let mut fresh = reading(55);
         fresh.provider = Provider::Claude;
         fresh.at = signal_energy_nexus::At(Instant(1_060));
-        translator.answers(ExternalOutcome::ClaudeUsageObserved(Observation::Observed(
+        translator.answers(ExternalOutcome::ClaudeUsageObserved(Observation::Reading(
             fresh.clone(),
         )));
         let answer = nexus.read(Provider::Claude);
@@ -1069,7 +1071,7 @@ mod tests {
         let mut codex = reading(20);
         codex.at = signal_energy_nexus::At(Instant(1_000));
         translator.answers(ExternalOutcome::CodexRateLimitsObserved(
-            Observation::Observed(codex),
+            Observation::Reading(codex),
         ));
         let answer = nexus.read(Provider::Codex);
         assert!(matches!(&answer, Output::Read(read) if read.reading.provider == Provider::Codex));
@@ -1124,7 +1126,7 @@ mod tests {
         let translator = Translating::at(&nexus);
         let observe = |reading: Reading| {
             translator.answers(ExternalOutcome::CodexRateLimitsObserved(
-                Observation::Observed(reading),
+                Observation::Reading(reading),
             ));
         };
         let told = |count: usize| {
@@ -1191,7 +1193,7 @@ mod tests {
         let mut full = session(40, 12_000, 10_000);
         full.window_vector[1].used = signal_energy_nexus::Used(Percent(100));
         translator.answers(ExternalOutcome::CodexRateLimitsObserved(
-            Observation::Observed(full),
+            Observation::Reading(full),
         ));
         nexus.read(Provider::Codex);
         assert!(translator.faults().is_empty());
@@ -1211,14 +1213,14 @@ mod tests {
         let mut nexus = nexus(&root);
         assert!(matches!(
             nexus.attempt(Operation::Levelling(reading(10))),
-            OperationOutcome::Levelled(_)
+            OperationOutcome::LevelChange(_)
         ));
         let committed = std::fs::read(root.join("energy.rkyv")).unwrap();
         // the temporary name is taken by a directory: the next save fails
         std::fs::create_dir(root.join("energy.new")).unwrap();
         let outcome = nexus.attempt(Operation::Levelling(reading(95)));
         assert!(
-            matches!(&outcome, OperationOutcome::Failed(Refused::RuleRefused(reason)) if reason.starts_with("memory not persisted")),
+            matches!(&outcome, OperationOutcome::Refused(Refused::RuleRefused(RuleRefused::Unrecorded))),
         );
         assert_eq!(
             used(&nexus.memory),
@@ -1230,7 +1232,7 @@ mod tests {
         std::fs::remove_dir(root.join("energy.new")).unwrap();
         assert!(matches!(
             nexus.attempt(Operation::Levelling(reading(95))),
-            OperationOutcome::Levelled(_)
+            OperationOutcome::LevelChange(_)
         ));
         assert_eq!(used(&nexus.memory), Percent(95));
         assert_eq!(used(&on_disk(&root)), Percent(95));
@@ -1243,7 +1245,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
         let mut nexus = nexus(&root);
         let outcome = nexus.attempt(Operation::Levelling(reading(10)));
-        assert!(matches!(outcome, OperationOutcome::Levelled(_)));
+        assert!(matches!(outcome, OperationOutcome::LevelChange(_)));
         assert_eq!(on_disk(&root).configuration(), nexus.memory.configuration());
         assert_eq!(used(&on_disk(&root)), Percent(10));
         let _ = std::fs::remove_dir_all(&root);

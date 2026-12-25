@@ -27,7 +27,7 @@ fn codex_target(target: Target) -> Memory {
     let mut memory = Memory::default();
     memory
         .configure(
-            Set::Target(ProviderTarget {
+            Set::ProviderTarget(ProviderTarget {
                 provider: Provider::Codex,
                 target,
             }),
@@ -242,7 +242,7 @@ fn a_session_spent_out_is_a_fault_in_the_pace() {
 fn a_target_of_more_hours_than_the_week_lasts_is_refused_by_the_held_reading() {
     let mut memory = Memory::default();
     let target = |hours| {
-        Set::Target(ProviderTarget {
+        Set::ProviderTarget(ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(hours, 100),
         })
@@ -280,7 +280,7 @@ fn a_target_of_more_hours_than_the_week_lasts_is_refused_by_the_held_reading() {
     // Claude's week is not Codex's reading: with none held for it, accepted.
     memory
         .configure(
-            Set::Target(ProviderTarget {
+            Set::ProviderTarget(ProviderTarget {
                 provider: Provider::Claude,
                 target: spend_by(1000, 100),
             }),
@@ -298,15 +298,15 @@ fn a_target_of_more_hours_than_the_week_lasts_is_refused_by_the_held_reading() {
 fn hours_before_the_reset_are_a_whole_number_from_none_up() {
     let mut memory = Memory::default();
     for refused in [
-        Set::Target(ProviderTarget {
+        Set::ProviderTarget(ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(-1, 50),
         }),
-        Set::Target(ProviderTarget {
+        Set::ProviderTarget(ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(24, 101),
         }),
-        Set::Target(ProviderTarget {
+        Set::ProviderTarget(ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(24, -1),
         }),
@@ -321,7 +321,7 @@ fn hours_before_the_reset_are_a_whole_number_from_none_up() {
         assert!(
             memory
                 .configure(
-                    Set::Target(ProviderTarget {
+                    Set::ProviderTarget(ProviderTarget {
                         provider: Provider::Codex,
                         target: admitted.clone(),
                     }),

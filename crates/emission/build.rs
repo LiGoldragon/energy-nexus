@@ -18,7 +18,7 @@ fn main() {
             .unwrap_or_else(|_| panic!("read {}", source_path.display()));
         let generated = file
             .generate()
-            .unwrap_or_else(|_| panic!("generate {}", source_path.display()));
+            .unwrap_or_else(|_| panic!("generate {}", source_path.display())).rust;
         assert_eq!(
             generated,
             std::fs::read_to_string(&generated_path).expect("generated"),

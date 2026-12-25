@@ -57,7 +57,7 @@ fn when(read: &signal_energy_nexus::Read_Data) {
                 local(at)
             )
         }
-        TurnEndSubscription::Mismatched(mismatch) => println!(
+        TurnEndSubscription::ContractMismatch(mismatch) => println!(
             "{:?} STALE: read at {}, {age} ago. Flow has refused Energy's turn-end subscription \
              since {}, contract mismatch (Flow {}, Energy {}): no reading is taken until both \
              speak one contract.",

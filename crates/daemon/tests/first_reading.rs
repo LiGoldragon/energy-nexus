@@ -160,7 +160,7 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     );
     let credentials = "/fixture/claude-credentials.json";
     assert_eq!(
-        configure(&format!("Configure.Credentials.{credentials}")),
+        configure(&format!("Configure.ClaudeCredentials.{credentials}")),
         format!("Configured.Credentials.{credentials}"),
     );
     let Admission::Admitted(memory) = Memory::admit(&place.memory()).unwrap() else {

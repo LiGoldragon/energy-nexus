@@ -191,7 +191,7 @@ fn a_failed_claude_reading_is_reported_in_the_translators_journal() {
     let reply = Signal::<Output>::from(reply.unwrap()).restore().unwrap();
     assert_eq!(
         reply,
-        Output::Emitted(Outcome::ClaudeUsageObserved(Observation::Down(
+        Output::Emitted(Outcome::ClaudeUsageObserved(Observation::Failure(
             Failure::of(Cause::CredentialsUnreadable)
         )))
     );

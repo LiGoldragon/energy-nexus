@@ -232,7 +232,7 @@ impl Emittable<Translator> for CodexRateLimits {
             Err(_) => down(Provider::Codex, Failure::of(Cause::Unreached)),
             Ok(value) => codex_reading(&value).map_or_else(
                 || down(Provider::Codex, Failure::of(Cause::AnswerUnreadable)),
-                Observation::Observed,
+                Observation::Reading,
             ),
         }
     }
@@ -251,7 +251,7 @@ impl Emittable<Translator> for CodexConsumeReset {
 impl Emittable<Translator> for ClaudeUsage {
     fn emit(&self, _: &Translator) -> Observation {
         match claude_reading(CLAUDE_USAGE, &self.claude_credentials.0, now()) {
-            Ok(reading) => Observation::Observed(reading),
+            Ok(reading) => Observation::Reading(reading),
             Err(failure) => down(Provider::Claude, failure),
         }
     }
@@ -604,7 +604,7 @@ fn retry_after_seconds(value: &str, now: i64) -> Option<i64> {
 /// `retry-after`, and answered as the provider down.
 fn down(provider: Provider, failure: Failure) -> Observation {
     JOURNAL.write(down_line(&provider, &failure));
-    Observation::Down(failure)
+    Observation::Failure(failure)
 }
 /// The journal's line for a failed reading, its failure as a compact datom.
 fn down_line(provider: &Provider, failure: &Failure) -> String {

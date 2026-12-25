@@ -15,7 +15,7 @@ Emission
   CodexConsumeReset.{ CodexProgram ResetId Idempotency.String }
   Send.{ Recipient Provider Level }
   SendFault.{ Recipient Provider }                         ; the provider's Session is spent out: a fault in the pace of work
-  Observation.[ Observed.Reading Down.Failure ]            ; what the translator observed, or the provider down and how
+  Observation.[ Reading Failure ]            ; what the translator observed, or the provider down and how
   Failure.{ Cause Status.Option<HttpStatus> RetryAfter.Option<Seconds> } ; one failed reading: why, the answer's status, and when the provider said to come back
   Cause.[ CredentialsUnreadable                            ; the credentials file is missing, not JSON, or holds no token
           Unreached                                        ; the provider did not answer

@@ -68,7 +68,7 @@ fn even_memory() -> Memory {
     for provider in [Provider::Claude, Provider::Codex] {
         memory
             .configure(
-                Set::Target(meta_signal_energy_nexus::ProviderTarget {
+                Set::ProviderTarget(meta_signal_energy_nexus::ProviderTarget {
                     provider,
                     target: Target::Even,
                 }),
@@ -429,7 +429,7 @@ fn a_spend_by_target_counts_its_useful_hours_to_so_many_hours_before_the_reset()
     let mut memory = memory;
     memory
         .configure(
-            Set::Target(meta_signal_energy_nexus::ProviderTarget {
+            Set::ProviderTarget(meta_signal_energy_nexus::ProviderTarget {
                 provider: Provider::Codex,
                 target: spend_by(72, 100),
             }),
@@ -466,11 +466,11 @@ fn the_schedule_keeps_its_rules() {
         }),
         baseline(101),
         Set::TimeZone(signal_energy_nexus::TimeZone("Nowhere/Atlantis".into())),
-        Set::Target(meta_signal_energy_nexus::ProviderTarget {
+        Set::ProviderTarget(meta_signal_energy_nexus::ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(72, 101),
         }),
-        Set::Target(meta_signal_energy_nexus::ProviderTarget {
+        Set::ProviderTarget(meta_signal_energy_nexus::ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(-1, 50),
         }),
@@ -522,7 +522,7 @@ fn a_span_is_one_span_whatever_order_its_days_are_named_in() {
 fn a_target_short_of_whole_expects_its_share_by_its_hours_before_the_reset() {
     // Half the week spent 72 hours before it resets, 30% used so far.
     let mut sets = every_day_eight_to_ten();
-    sets.push(Set::Target(meta_signal_energy_nexus::ProviderTarget {
+    sets.push(Set::ProviderTarget(meta_signal_energy_nexus::ProviderTarget {
         provider: Provider::Codex,
         target: spend_by(72, 50),
     }));
@@ -532,7 +532,7 @@ fn a_target_short_of_whole_expects_its_share_by_its_hours_before_the_reset() {
     let pace = reading.pace(memory.configuration(), &zone()).remove(0);
     let whole = {
         let mut sets = every_day_eight_to_ten();
-        sets.push(Set::Target(meta_signal_energy_nexus::ProviderTarget {
+        sets.push(Set::ProviderTarget(meta_signal_energy_nexus::ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(72, 100),
         }));
@@ -624,7 +624,7 @@ fn the_vision_worked_examples_recomputed() {
     // 1762450320, is 59.65 hours after that reset: no hours before it.)
     let spend_by_hours = |hours: i64| {
         let mut sets = every_day_eight_to_ten();
-        sets.push(Set::Target(meta_signal_energy_nexus::ProviderTarget {
+        sets.push(Set::ProviderTarget(meta_signal_energy_nexus::ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(hours, 100),
         }));

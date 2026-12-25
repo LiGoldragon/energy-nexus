@@ -108,7 +108,7 @@ fn version_five_and_the_retired_programs_are_carried_in_one_commit() {
     assert!(!place.translator_memory().exists());
     memory
         .configure(
-            Set::Credentials(ClaudeCredentials("/fixture/new-credentials".into())),
+            Set::ClaudeCredentials(ClaudeCredentials("/fixture/new-credentials".into())),
             Instant(1_800_000_000),
         )
         .unwrap();
@@ -1163,7 +1163,7 @@ fn written_settings() -> Vec<meta_signal_energy_nexus::Set> {
         }),
         Set::RedeemExpiring(Minutes(720)),
         Set::RedeemUsedAtLeast(Percent(3)),
-        Set::Target(ProviderTarget {
+        Set::ProviderTarget(ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(48, 92),
         }),
