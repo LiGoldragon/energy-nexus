@@ -98,7 +98,7 @@ impl Nexus {
                     level,
                 })) {
                     Ok(Emitted::ReminderSent(Delivery::Sent)) => Outcome::Reminded,
-                    other => Outcome::Failed(Refused::RuleRefused(format!("{other:?}"))),
+                    other => Outcome::Untaken(format!("{other:?}")),
                 }
             }
             Operation::Redeeming(provider) => {

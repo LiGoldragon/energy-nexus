@@ -41,6 +41,7 @@ pub enum Outcome {
     Reminded,
     Redeemed(signal_energy_nexus::Reset),
     Failed(signal_energy_nexus::Refused),
+    Untaken(alloc::string::String),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -61,6 +62,6 @@ pub struct LevelChange {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(7319974000844642948i64),
+    ::signal::ContractDigest(-213719158194276403i64),
     &[::signal_energy_nexus::DIGEST],
 );

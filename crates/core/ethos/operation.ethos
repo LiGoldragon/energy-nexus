@@ -9,7 +9,8 @@ Library
             Levelled.LevelChange
             Reminded
             Redeemed.Reset
-            Failed.Refused ]                               ; any attempt's failure, the Signal's refusal
+            Failed.Refused                                 ; an attempt's failure, the Signal's refusal
+            Untaken.String ]                               ;   or a reminder Flow did not take, and what was answered
   LevelChange.{ Old.Option<Level> Latest } ]               ; the level before a reading and the latest it made
 []
 []

@@ -26,8 +26,8 @@ fn main() -> io::Result<()> {
         .map_err(|_| io::Error::other("translator"))
 }
 
-/// Reads an input; writes each output on a line, until the Nexus closes: who
-/// subscribes hears every change.
+/// Reads an input; writes each output until the Nexus closes: who subscribes
+/// hears every change, a line each.
 fn carry(mut stream: UnixStream) -> io::Result<()> {
     let mut text = String::new();
     stream.read_to_string(&mut text)?;
@@ -39,10 +39,9 @@ fn carry(mut stream: UnixStream) -> io::Result<()> {
         return stream.write_all(Unobserved::Unsubmitted.word().as_bytes());
     };
     nexus.say(&input)?;
-    let mut line = "";
+    let end = if input == Input::Subscribe { "\n" } else { "" };
     while let Ok(output) = nexus.hear::<Output>() {
-        write!(stream, "{line}{}", output.word())?;
-        line = "\n";
+        write!(stream, "{}{end}", output.word())?;
     }
     Ok(())
 }
