@@ -685,7 +685,7 @@ fn claude_document(value: &Value) -> Option<Reading> {
 }
 fn consume_outcome(value: &Value, reset_id: ResetId) -> Consumption {
     match value.get("outcome").and_then(Value::as_str).unwrap_or("") {
-        "consumed" => Consumption::Reset(Reset {
+        "reset" => Consumption::Reset(Reset {
             reset_id,
             reset_status: ResetStatus::Redeemed,
             expires: Expires(Instant(0)),
