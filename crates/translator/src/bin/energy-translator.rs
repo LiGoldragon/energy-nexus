@@ -1,31 +1,48 @@
-use energy_nexus_translator::{Translating, Translator};
-use energy_nexus_wire::{Place, PlaceName};
-use std::num::NonZeroU64;
+//! The translator, beside the Nexus.
 
-/// How long a call waits, in seconds, where the start does not say.
-const WAIT_SECONDS: u64 = 30;
+use std::io::{self, Read, Write};
+use std::os::unix::net::UnixStream;
 
-/// The fourth argument is how long one call to Codex, to Claude or to Flow
-/// waits for its answer, in whole seconds.
-fn main() {
-    let mut arguments = std::env::args().skip(1);
-    let name = arguments
-        .next()
-        .expect("usage: energy-translator NAME RUNTIME STATE [WAIT_SECONDS]");
-    let runtime = arguments.next().expect("runtime").into();
-    let state = arguments.next().expect("state").into();
-    let seconds = arguments.next().map_or(WAIT_SECONDS, |seconds| {
-        let seconds = seconds.parse::<NonZeroU64>();
-        seconds.expect("the wait is a number of seconds").get()
-    });
-    Translator {
-        place: Place {
-            name: PlaceName(name),
-            runtime,
-            state,
-        },
-        wait: std::time::Duration::from_secs(seconds),
+use energy_nexus_emission::tuning::Tuning;
+use energy_nexus_emission::Emission;
+use meta_signal_energy_nexus as meta;
+use nexus::Unobserved;
+use signal_energy_nexus::{Input, Output};
+use translator::{Translating, Worded};
+use translator_contract::{
+    Resting, Serving, Speaking, NEXUS, NEXUS_META, PROGRAMS, TRANSLATOR, TRANSLATOR_META, TUNING,
+};
+
+fn main() -> io::Result<()> {
+    PROGRAMS.read::<Tuning>()?;
+    TUNING.serve(|stream| stream.tune::<Tuning>())?;
+    TRANSLATOR_META.serve(|stream| stream.carry::<meta::Input, meta::Output>(&NEXUS_META))?;
+    TRANSLATOR
+        .serve(|stream| match stream.brings_signal()? {
+            true => stream.emit::<Emission>(),
+            false => carry(stream),
+        })?
+        .join()
+        .map_err(|_| io::Error::other("translator"))
+}
+
+/// Reads an input; writes each output on a line, until the Nexus closes: who
+/// subscribes hears every change.
+fn carry(mut stream: UnixStream) -> io::Result<()> {
+    let mut text = String::new();
+    stream.read_to_string(&mut text)?;
+    let input = match Input::read(&text) {
+        Ok(input) => input,
+        Err(error) => return stream.write_all(error.word().as_bytes()),
+    };
+    let Ok(mut nexus) = UnixStream::connect(NEXUS.0) else {
+        return stream.write_all(Unobserved::Unsubmitted.word().as_bytes());
+    };
+    nexus.say(&input)?;
+    let mut line = "";
+    while let Ok(output) = nexus.hear::<Output>() {
+        write!(stream, "{line}{}", output.word())?;
+        line = "\n";
     }
-    .serve()
-    .expect("serve translator")
+    Ok(())
 }

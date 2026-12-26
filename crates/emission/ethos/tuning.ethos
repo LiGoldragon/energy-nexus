@@ -1,0 +1,15 @@
+; What the translator holds of its own: what it reaches Codex, Claude and Flow
+; with. The Nexus knows none of it.
+;
+; The tuning socket sets the Tuning whole. The translator keeps it as one
+; signal archive, and reads it at each call.
+Library
+[ :translator_contract:[ Program Timeout ] ]
+[ Codex.Program                                            ; its app-server
+  Url.String
+  Credentials.String                                       ; the path of Claude's credentials
+  Claude.{ Url Credentials }
+  Flow.String                                              ; the path of the Flow Nexus's socket, nexus
+  Tuning.{ Codex Claude Flow Timeout } ]                   ; the milliseconds each of the three may take to answer
+[]
+[]

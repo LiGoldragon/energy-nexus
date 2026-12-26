@@ -6,9 +6,10 @@
 //! 100, so an hour at full use is 360 000.
 
 use crate::Configuration;
+use datom_codec::Decimal;
 use jiff::tz::TimeZone;
 use jiff::Timestamp;
-use signal_energy_nexus::{Baseline, FiniteDecimal, Override, Span, Weekday};
+use signal_energy_nexus::{Baseline, Override, Span, Weekday};
 use std::cmp::Reverse;
 
 /// One hour at full use, in percent-seconds.
@@ -181,18 +182,18 @@ impl<'a> UsefulTime<'a> {
         weight
     }
     /// A weight in useful hours, to a tenth.
-    pub fn hours(weight: i128) -> FiniteDecimal {
+    pub fn hours(weight: i128) -> Decimal {
         let tenths = (weight * 10 + FULL_HOUR / 2) / FULL_HOUR;
-        FiniteDecimal::try_from(tenths as f64 / 10.0).unwrap_or_default()
+        Decimal::try_from(tenths as f64 / 10.0).unwrap_or_default()
     }
     /// The percent left per useful hour left, to a hundredth. With no useful
     /// hour left, the whole percent left.
-    pub fn per_useful_hour(percent_left: i64, weight: i128) -> FiniteDecimal {
+    pub fn per_useful_hour(percent_left: i64, weight: i128) -> Decimal {
         let left = i128::from(percent_left.max(0));
         let hundredths = match weight {
             0 => left * 100,
             weight => (left * 100 * FULL_HOUR * 2 + weight) / (2 * weight),
         };
-        FiniteDecimal::try_from(hundredths as f64 / 100.0).unwrap_or_default()
+        Decimal::try_from(hundredths as f64 / 100.0).unwrap_or_default()
     }
 }

@@ -59,3 +59,8 @@ pub struct LevelChange {
     pub old: Old,
     pub latest: crate::Latest,
 }
+#[rustfmt::skip]
+pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
+    ::signal::ContractDigest(7319974000844642948i64),
+    &[::signal_energy_nexus::DIGEST],
+);

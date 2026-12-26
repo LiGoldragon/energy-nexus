@@ -1,0 +1,23 @@
+[package]
+name = "signal-energy-nexus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "The Energy Nexus's ordinary contract, and its vocabulary"
+
+[features]
+datom = ["dep:protos", "signal/datom", "signal-flow/datom"]
+
+[dependencies]
+datom-codec.workspace = true
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+signal.workspace = true
+signal-flow.workspace = true
+
+[dev-dependencies]
+translator.workspace = true
+
+[[test]]
+name = "text"
+required-features = ["datom"]

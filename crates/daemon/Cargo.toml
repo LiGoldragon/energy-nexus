@@ -1,26 +1,19 @@
 [package]
-name="energy-nexus-daemon"
-version = "0.10.1"
-edition.workspace=true
-rust-version.workspace=true
+name = "energy-nexus-daemon"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "The Energy Nexus: signal alone, on its two sockets"
 
 [dependencies]
-energy-nexus-core={path="../core"}
-energy-nexus-emission={path="../emission"}
-energy-nexus-wire={path="../wire"}
-signal-energy-nexus.workspace=true
-meta-signal-energy-nexus.workspace=true
-signal.workspace=true
-tokio={workspace=true,features=["rt","time","sync","macros"]}
-nix={version="0.30",features=["time"]}
+energy-nexus-core.workspace = true
+energy-nexus-emission.workspace = true
+meta-signal-energy-nexus.workspace = true
+nexus.workspace = true
+rustix = { version = "1", features = ["time"] }
+signal-energy-nexus.workspace = true
+translator-contract.workspace = true
 
 [dev-dependencies]
-datom-codec.workspace=true
-energy-nexus-translator={path="../translator"}
-running-flow.workspace=true
-flow-ethos.workspace=true
-meta-signal-energy-nexus = { workspace = true, features = ["datom"] }
-protos.workspace=true
-rkyv.workspace=true
-tempfile="3"
-tokio={workspace=true,features=["rt","time","sync","macros","test-util"]}
+signal-flow.workspace = true
+tempfile = "3"

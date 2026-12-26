@@ -1,20 +1,26 @@
 [package]
-name="energy-nexus-emission"
-version = "0.10.1"
-edition.workspace=true
-rust-version.workspace=true
-build = "build.rs"
+name = "energy-nexus-emission"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "What the Energy Nexus wants done in the world, and how each ended"
 
+# Making the calls is the translator's alone, under `emit`.
 [features]
-default = []
-# The generated records' datom derives; the Nexus process builds without them.
-datom = ["dep:datom-codec", "signal-energy-nexus/datom"]
+datom = ["dep:datom-codec", "dep:protos", "signal/datom", "signal-energy-nexus/datom", "signal-flow/datom", "translator-contract/datom"]
+emit = ["datom", "dep:nexus", "dep:serde_json", "dep:tempfile", "dep:time", "dep:translator", "dep:ureq"]
 
 [dependencies]
-signal-energy-nexus.workspace=true
-rkyv.workspace=true
-signal.workspace=true
-datom-codec={workspace=true,optional=true}
-
-[build-dependencies]
-ethos-zero={git="https://github.com/LiGoldragon/ethos-zero",rev="e6081fccf52a60b8facd8f66b79f733f5e093689"}
+datom-codec = { workspace = true, optional = true }
+nexus = { workspace = true, optional = true }
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+serde_json = { version = "1", optional = true }
+signal.workspace = true
+signal-energy-nexus.workspace = true
+signal-flow.workspace = true
+tempfile = { version = "3", optional = true }
+time = { version = "0.3", features = ["parsing"], optional = true }
+translator = { workspace = true, optional = true }
+translator-contract.workspace = true
+ureq = { version = "3", optional = true }

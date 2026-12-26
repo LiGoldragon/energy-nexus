@@ -8,30 +8,23 @@
 #[rustfmt::skip]
 extern crate alloc;
 #[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct CodexRateLimits {
-    pub codex_program: signal_energy_nexus::CodexProgram,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct ClaudeUsage {
-    pub claude_credentials: signal_energy_nexus::ClaudeCredentials,
-}
-#[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+#[rkyv(derive(PartialEq, Eq, PartialOrd, Ord))]
 pub struct Idempotency(pub alloc::string::String);
+#[cfg(feature = "datom")]
+#[rustfmt::skip]
+impl datom_codec::Keying for Idempotency {
+    fn as_word(&self) -> &str {
+        datom_codec::Keying::as_word(&self.0)
+    }
+    fn from_word(word: &str) -> Self {
+        Self(datom_codec::Keying::from_word(word))
+    }
+}
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -39,7 +32,6 @@ pub struct Idempotency(pub alloc::string::String);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub struct CodexConsumeReset {
-    pub codex_program: signal_energy_nexus::CodexProgram,
     pub reset_id: signal_energy_nexus::ResetId,
     pub idempotency: Idempotency,
 }
@@ -60,22 +52,11 @@ pub struct Send {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub enum Observation {
-    Observed(signal_energy_nexus::Reading),
-    Down(signal_energy_nexus::Failure),
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Consumption {
     Reset,
     NothingToReset,
     NoCredit,
     AlreadyRedeemed,
-    Down(signal_energy_nexus::Failure),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -85,7 +66,8 @@ pub enum Consumption {
 )]
 pub enum Delivery {
     Sent,
-    Down,
+    Untaken(signal_flow::Output),
+    Unanswered(alloc::string::String),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -93,10 +75,24 @@ pub enum Delivery {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct CodexRateLimits {}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub struct ClaudeUsage {}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Emission {
-    CodexRateLimits(CodexRateLimits),
+    CodexRateLimits,
     CodexConsumeReset(CodexConsumeReset),
-    ClaudeUsage(ClaudeUsage),
+    ClaudeUsage,
     Send(Send),
 }
 #[rustfmt::skip]
@@ -106,9 +102,13 @@ pub enum Emission {
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Outcome {
-    CodexRateLimitsObserved(Observation),
-    CodexResetConsumed(Consumption),
-    ClaudeUsageObserved(Observation),
+    CodexRateLimitsObserved(
+        core::result::Result<signal_energy_nexus::Reading, signal_energy_nexus::Failure>,
+    ),
+    CodexResetConsumed(core::result::Result<Consumption, signal_energy_nexus::Failure>),
+    ClaudeUsageObserved(
+        core::result::Result<signal_energy_nexus::Reading, signal_energy_nexus::Failure>,
+    ),
     ReminderSent(Delivery),
 }
 #[rustfmt::skip]
@@ -116,20 +116,22 @@ pub trait Emitted {
     type Outcome;
 }
 #[rustfmt::skip]
-pub trait Emittable<Translator>: Emitted {
-    fn emit(&self, translator: &Translator) -> Self::Outcome;
-}
-#[rustfmt::skip]
 impl Emitted for CodexRateLimits {
-    type Outcome = Observation;
+    type Outcome = core::result::Result<
+        signal_energy_nexus::Reading,
+        signal_energy_nexus::Failure,
+    >;
 }
 #[rustfmt::skip]
 impl Emitted for CodexConsumeReset {
-    type Outcome = Consumption;
+    type Outcome = core::result::Result<Consumption, signal_energy_nexus::Failure>;
 }
 #[rustfmt::skip]
 impl Emitted for ClaudeUsage {
-    type Outcome = Observation;
+    type Outcome = core::result::Result<
+        signal_energy_nexus::Reading,
+        signal_energy_nexus::Failure,
+    >;
 }
 #[rustfmt::skip]
 impl Emitted for Send {

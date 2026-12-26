@@ -1,64 +1,52 @@
-# Energy Nexus v1
+# Energy Nexus
 
-Energy Nexus reads Claude and Codex quota usage on events, levels the typed readings, keeps the latest of each provider across restarts, pushes level changes, sends configured reminders through Flow, compares each provider with its pace target, and applies the Codex reset rule.
+Energy Nexus reads what Claude and Codex say of their usage, levels it, keeps the latest reading of each, says how that use stands against its target, pushes a change of level, sends reminders through Flow, and redeems a Codex reset by a rule.
 
-The Nix default package contains all five executables. Build-base builds each
-crate separately; `checks.<system>.default` runs the test and dependency gates
-and checks the committed `Cargo.nix`. After changing a manifest or `Cargo.lock`,
-regenerate `Cargo.nix` and `crate-hashes.json` with the pinned generator:
-`nix develop -c crate2nix generate`.
+A provider is read when somebody asks (`Read`, and before a `Redeem`), and one second after a window that a held reading names has reset, across a suspend and a restart. Nothing else is read, so a level is found then, and a reminder sent then.
 
-The processes stay separated:
+## In its place
 
-- `energy-nexus-daemon` owns typed Memory, Operation, public Signal, and meta Signal.
-- `energy-translator` alone holds provider API words, JSON, credential contents, Datom, process calls, and reminder prose.
-- `energy-nexus` and `energy-nexus-meta` are text-only clients.
-- `energy-pace` shows both providers' usage per period, target, standing, hours left, useful hours left, and the share per useful hour. It says how old the reading is, why it is not a new one, and whether Flow's turn ends reach Energy.
+Both programs run in one directory, their place, and take no argument:
 
-All process-to-process traffic behind the translator is length-prefixed, validated rkyv signal. A place names an instance; its runtime and state paths are passed once when its processes start. The text clients take the datom and nothing else: the place is their configuration's, one datom at `$XDG_CONFIG_HOME/nexus/energy-nexus.datom` (`~/.config/nexus/energy-nexus.datom` when the variable is unset or empty), `CliConfiguration.{ PlaceName }`, and the place name is resolved below the standard XDG runtime and state roots. No place is typed: a second argument is refused. A configuration that is missing, cannot be read or names no place is a typed refusal naming the file (`Missing.<path>`, `Unreadable.{ <path> <reason> }`, `Invalid.{ <path> <reason> }`, exit 2), and nothing is sent.
+| in the place | whose | what it is |
+|---|---|---|
+| `matrix.signal` | `energy-nexus-daemon` | the latest readings and the settings |
+| `programs.signal` | `energy-translator` | Codex's program, where Claude is asked and its credentials, Flow's socket, and how long a call waits; read at each call |
+| `nexus`, `nexus-meta` | `energy-nexus-daemon` | sockets, in signal |
+| `translator`, `translator-meta`, `tuning` | `energy-translator` | sockets, in datoms |
+
+Before the first start `energy-compile`, run in the place, makes the two `.signal` files from `matrix.datom` and `programs.datom`; one that is there already is refused. `crates/core/matrix.datom` and `crates/emission/programs.datom` are what they look like. Neither program starts without its own. A socket that is there already is an error: a unit takes its own away before each start.
+
+`say <socket> <datom>`, of the translator repository, is the command:
 
 ```sh
-energy-nexus-daemon main /run/user/1001/nexus/main ~/.local/state/nexus/main
-energy-translator main /run/user/1001/nexus/main ~/.local/state/nexus/main
-# optionally a fourth argument, whole seconds: how long a call to Codex, to Claude or to Flow waits for its answer (30 when absent)
-energy-translator main /run/user/1001/nexus/main ~/.local/state/nexus/main 30
-# ~/.config/nexus/energy-nexus.datom
-{ main }
-energy-nexus 'Read.Codex'
-energy-nexus-meta 'Configure.RedeemExpiring.720'
-energy-nexus-meta 'Configure.Baseline.20'
-energy-nexus-meta 'Configure.Span.{ [ Monday Tuesday Wednesday Thursday Friday Saturday Sunday ] 8 22 100 }'
-energy-nexus-meta 'Configure.Override.{ 1794859200 1794866400 0 }'
-energy-nexus-meta 'Configure.TimeZone.America/Mexico_City'
-energy-nexus-meta 'Configure.Target.{ Codex SpendBy.{ 24 80 } }'
-energy-pace
+say translator 'Read.Codex'
+say translator Subscribe
+say translator-meta 'Configure.Reminder.{ Codex Low { Code Energy } }'
+say translator-meta 'Configure.Span.{ [ Monday Friday ] 8 22 100 }'
+say translator-meta 'Configure.Target.{ Codex SpendBy.{ 24 80 } }'
+say tuning '{ { codex [ app-server ] } { <url> <credentials> } <flow socket> 30000 }'
+energy-pace nexus Codex
 ```
 
-Pace counts time in useful hours. Each hour of the week counts at the usefulness its owner gave it, in the owner's local time: the zone set by `Configure.TimeZone` (an IANA name, read from the zone database bundled into the daemon), and the system's zone until one is set. An override set over that stretch of time counts first (the shorter of two overlapping overrides, then the later configured), then the most specific span naming the hour (the one naming fewer days, then fewer hours, then the later configured), then the baseline, 100 until configured. A span names hours From to To on each of its days; one whose To is before its From runs past midnight into the next day. An override names its stretch from Since to Until; one whose Until has passed is removed at the next change of the schedule (a span, an override, the baseline or the zone configured or removed). A target spends the window evenly by its reset, or `SpendBy.{ <hours> <percent> }`, that percent of it that many whole hours before the window resets; the target recurs, falling that many hours before every reset, so it is set once. A target governs both week windows, Week and FableWeek, each paced by it on its own use; the Session takes none (the session is a ceiling on the rate of work) and is paced evenly. `Configure` refuses a target whose hours exceed the Week window's duration as the held reading says (`ConfigureRefused.TargetExceedsWeek`). A Session used to 100 percent stands `Spent` in its pace, a fault in the pace of work. `Read` answers the reading, the pace of each window whose reset the provider names, whether Flow's turn ends reach the Nexus (`Held`, `Absent`, `Mismatched.{ … }`), and, when the provider was to be read anew and could not be, why. A pace is what the target says is used by now counted in useful hours, used, the standing, the hours left to the target's end, those hours counted at their usefulness to a tenth, and the percent left to the target per useful hour to a hundredth (the whole percent left when no useful hour is left):
+`energy-pace <nexus socket> [Claude|Codex]` says the pace in words.
+
+## What is answered
 
 ```datom
 Read.{ { Codex Some.True [ { Week 35 Some.1795054860 10080 } ] Some.[] 1794610200 }
        [ { Codex Week Even 25 35 Over 124 83.5 0.78 } ]
-       Held
        None }
 ```
 
-What a provider does not say is `None`, and never filled in: whether usage is allowed, when a window resets, its reset credits, when a credit expires. An answer without what a reading needs, a window with its percent and its length, is a failure, `AnswerUnreadable.«what is missing»`. A provider that cannot be read is told in the answer with the reading held, `Some.{ <cause> <status> <retry-after> }`, or alone as `Refused.ProviderDown.{ … }` when no reading is held. The causes are `Unset` (no program or credentials are configured), `CredentialsUnreadable`, `Unreached`, `Refused` and `AnswerUnreadable`. A text that cannot be read is answered `Unreadable.«…»`, and one the Nexus does not answer `Down.«…»`.
+The reading, the pace of each window whose reset the provider names, and why there is no new reading, where there is none: the reading is then the one held from before, and with none held the answer is `Refused.ProviderDown`. What a provider does not say is `None`, and never filled in.
 
-A place's two directories are shared with every other Nexus at the place and are declared by the environment (CriomOS-home declares them as user tmpfiles rules); no Energy process makes or removes them, and a process whose place is absent does not start. Each process makes only its own sockets there: the daemon `energy.sock` and `energy-meta.sock`, the translator `energy-translator.sock`, `energy-meta-translator.sock` and `energy-emission.sock`. Every Nexus at a place places a socket at its name only once it listens: it is bound beside its name with `.new` added, its mode set to `0600`, then renamed to its name. A socket left by a process that ended is replaced by the rename; one that accepts a connection is refused. A peer waiting for a Nexus waits on its socket's name moved in (inotify `IN_MOVED_TO`) and connects at once.
+The reset redeemed is the available one that expires soonest, when Codex refuses usage, or when it expires within the configured minutes and the week is used as much as configured. One reset has one idempotency key.
 
-The only Memory is the daemon's `energy.rkyv` in State: the latest reading of each provider and the settings, the program and credentials paths among them (`Configure.CodexProgram.<path>`, `Configure.Credentials.<path>`); the translator receives those paths on each provider emission and keeps nothing. The daemon holds an exclusive lock on `energy.lock` in State until it exits, and one that finds it held does not start. The Memory file is an envelope (its kind, a format version, the archive's length) around an rkyv archive. A file of the format version before this one is read, and written in this one by the next change; every other file keeps the process from starting and is left as it is. Only a missing file makes a memory new. Every change is saved before it is used, and a failed save is answered as a refusal.
+A reminder is one `Send` of a Notice, said to the socket of Flow. How it ended is a `Delivery`: `Sent`, `Untaken` with what Flow answered, or `Unanswered` with why. One that did not reach Flow is in the journal, and is not sent again.
 
-Each process sends `READY=1` to `$NOTIFY_SOCKET`, when it is set, once all its sockets listen, so each runs as a systemd unit of `Type=notify`. The daemon's unit is ordered after the translator's and bound to it. The translator's unit wants the Flow Nexus's unit at the place and is ordered after it, and is not bound to it: Energy keeps running when Flow stops, and takes Flow back when it returns.
+`DESIGN.md` has how the pace is counted.
 
-Energy reads a provider on three events and never on an interval:
+## Building
 
-- A turn ends on it. The daemon holds `TurnEnds` (the emission Signal's subscription) open on the translator, which subscribes to the Flow Nexus at the place (`Observe.TurnEnds` on `flow.sock`, after the greeting signal-flow requires of every connection) and hands each turn end on as the provider its harness spends. A turn end that arrives while a read of that provider is in flight owes one more read when it ends: a burst is one read and at most one follow-up. The subscription's opening, the last turn end on each provider, reads each provider whose latest reading is older than it; this is the first reading at start. When Flow goes, or refuses the subscription, or its receipt does not come within the wait, the daemon is told and every read says so; Energy runs on, answering from memory. The translator watches the place's runtime directory with inotify, armed before it first looks for Flow, and subscribes again when `flow.sock` is moved to its name, which Flow does only once the socket listens. Nothing is tried on a timer. The new opening is taken as the first one was.
-- Its window resets. Each reading names when its provider's next window resets; the provider's alarm is set for the second after that instant and reads once when it fires, and a newer reading replaces it. The alarm is a timerfd on `CLOCK_REALTIME` set with `TFD_TIMER_ABSTIME` in Unix time: it fires at that wall-clock moment across a suspend or a clock step, at once on resume when the moment passed during it.
-- It is asked. `Read.Provider` answers the latest reading, read first when there is none, when it is older than the last turn end or redeem on the provider, or when a window it holds has reset. A provider that said how long to wait is asked again all the same, and says so again.
-
-When nothing happens, nothing is read.
-
-A reminder is a Notice the translator sends to the Flow Nexus at the place as Signal on `flow.sock`, as the turn-end subscription is: a connection of its own, the same greeting, one `Send.{ <recipient> Notice.«…» }` on signal-flow 0.91.0 as served by Flow 0.104.3. The translator sends the recipient as a named target, `{ Role Domain }`, capitalizing the initial of each stored faculty word to match Flow. `SendAccepted` is the notice sent; any other answer, a refused greeting or no Flow at the place is the notice down, told on the translator's journal. No Flow program is configured or run: the translator sends directly to Flow's socket.
-
-An explicit `Redeem.Codex` is treated as evidence that work is waiting. It spends the available reset that expires soonest, never a later one while an earlier stands; one that has expired is not available, and one without an expiry never expires. It is answered with Codex's own word: `Redeemed.{ … }`, or `Refused.NothingToReset`, `Refused.NoCredit`, `Refused.AlreadyRedeemed`. Tests use recorded provider documents and a fake Flow peer; they do not read live providers or consume a real reset.
+`nix flake check` is the gate; `Cargo.nix` is generated from `Cargo.lock` and committed. The Rust of every contract is generated by ethos-zero from `crates/*/ethos/`, and the gate compares it.

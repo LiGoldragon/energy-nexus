@@ -1,0 +1,20 @@
+; The Energy Nexus's meta contract: what a person sets, one value at a time.
+Signal
+[ :signal_energy_nexus:[ Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone ] ]
+[ Configure.Set ]
+[ Configured.Set
+  ConfigureRefused ]
+[ ConfigureRefused.[ TargetExceedsWeek.ProviderTarget       ; a target of more hours than the provider's Week window lasts
+                     RuleRefused.String ]                   ; any other rule a setting breaks, in words
+  Set.[ Threshold
+        Reminder
+        RemoveReminder.Reminder
+        RedeemExpiring.Minutes
+        RedeemUsedAtLeast.Percent
+        Target.ProviderTarget                               ; for its Week and FableWeek windows
+        Span                                                ; one span of the schedule, added
+        RemoveSpan.Span
+        Override                                            ; one stretch of time, set over the schedule
+        RemoveOverride.Override
+        Baseline
+        TimeZone ] ]                                        ; the system's until one is set

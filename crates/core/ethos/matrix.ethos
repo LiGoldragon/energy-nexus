@@ -1,0 +1,17 @@
+; What the Energy Nexus remembers, matrix.signal in its place, and decides by.
+Matrix
+[ :signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone ] ]
+[ Memory.{ ⟦ Latest ⟧ Configuration }
+  Latest.{ Provider Reading Level }                        ; the latest reading of one provider, and its level
+  Configuration.{ ⟦ Threshold ⟧
+                  ⟦ Reminder ⟧
+                  RedeemExpiring.Minutes                   ; a reset this near its end may be redeemed,
+                  RedeemUsedAtLeast.Percent                ; where the Week is used this much
+                  Targets.⟦ ProviderTarget ⟧
+                  Schedule.⟦ Span ⟧                        ; the usefulness of the hours of the week, span by span
+                  ⟦ Override ⟧                             ; stretches of time whose usefulness is set over the schedule
+                  Baseline                                 ; the usefulness of an hour no span names
+                  Option<TimeZone> } ]                     ; the owner's zone; none is the system's
+[]
+[]
+[]

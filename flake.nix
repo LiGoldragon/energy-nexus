@@ -1,37 +1,44 @@
 {
-  description = "Energy Nexus version 1";
+  description = "The Energy Nexus and its translator";
 
-  inputs.base.url = "github:LiGoldragon/build-base";
+  inputs = {
+    base.url = "github:LiGoldragon/build-base/a019d3d7daedec5f799fbd11ec85b432a36eb15a";
+    ethos-zero = {
+      url = "github:LiGoldragon/ethos-zero/75fa8a10689914efbead641e12c85e787e719a79";
+      inputs.base.follows = "base";
+    };
+  };
 
+  # Cargo.nix is generated from Cargo.lock and committed:
+  #   nix run github:LiGoldragon/build-base#crate2nix -- generate
   outputs =
-    { self, base }:
+    { base, ethos-zero, ... }:
     base.lib.workspaceOutputs {
       cargoNix = ./Cargo.nix;
-
-      memberChecks =
-        { check, ... }:
-        {
-          energy-nexus-emission = check "energy-nexus-emission" [ "default" "datom" ];
-        };
-
       extraChecks =
-        { check, doc, libraryMembers, pkgs, toolchain, workspace, ... }:
-        let
-          documentation = pkgs.lib.mapAttrs (
-            name: _: doc name [ "default" ] [ "-D" "warnings" ]
-          ) libraryMembers;
-        in
+        { check, pkgs, toolchain, ... }:
         {
-          energy-nexus-core-datom = check "energy-nexus-core" [ "default" "datom" ];
-          fmt = pkgs.runCommand "energy-nexus-fmt" { nativeBuildInputs = [ toolchain ]; } ''
-            cd ${self}
-            cargo fmt --all -- --check
+          core-datom = check "energy-nexus-core" [ "default" "datom" ];
+          emission-emit = check "energy-nexus-emission" [ "default" "emit" ];
+          signal-datom = check "signal-energy-nexus" [ "default" "datom" ];
+          # Each committed generation is what its Ethos generates.
+          generated = pkgs.runCommand "energy-nexus-generated" { } ''
+            export XDG_CONFIG_HOME=${./checks/configuration}
+            for source in ${./crates}/*/ethos/*.ethos; do
+              crate="$(dirname "$(dirname "$source")")"
+              ${
+                ethos-zero.packages.${pkgs.stdenv.hostPlatform.system}.default
+              }/bin/ethos-zero "Generate.{ [ $source ] $TMPDIR }" | grep '^Generated'
+              cmp "$TMPDIR/$(basename "$source" .ethos).rs" "$crate/src/generated/$(basename "$source" .ethos).rs"
+            done
             touch "$out"
           '';
-          doc = pkgs.linkFarm "energy-nexus-doc" documentation;
-          nexus-dependency-boundary = import ./nix/nexus-dependency-boundary.nix {
-            inherit pkgs workspace;
-          };
+          fmt = pkgs.runCommand "energy-nexus-fmt" { nativeBuildInputs = [ toolchain ]; } ''
+            export HOME="$TMPDIR"
+            cd ${./.}
+            cargo fmt --all --check
+            touch "$out"
+          '';
         };
     };
 }

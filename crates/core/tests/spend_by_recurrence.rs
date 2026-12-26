@@ -6,15 +6,21 @@
 
 use energy_nexus_core::{Configuring, Memory, Pacing, Remembering, Validating};
 use jiff::tz::TimeZone;
-use meta_signal_energy_nexus::{ConfigureRefused, ProviderTarget, Set};
+use meta_signal_energy_nexus::{ConfigureRefused, Set};
 use signal_energy_nexus::{
-    Allowed, At, Duration, Hours, Instant, Minutes, Name, Percent, Provider, Reading, Resets,
-    SpendBy_Data, Standing, Target, Used, Window,
+    Allowed, At, Duration, Hours, Instant, Minutes, Name, Percent, Provider, ProviderTarget,
+    Reading, Resets, SpendBy_Data, Standing, Target, Used, Window,
 };
+use translator::Worded;
 
 const NOW: Instant = Instant(0);
 /// A week, in seconds.
 const WEEK: i64 = 7 * 24 * 3600;
+
+/// The memory a place begins with.
+fn begun() -> Memory {
+    Memory::read(include_str!("../matrix.datom")).expect("a memory")
+}
 
 fn spend_by(hours: i64, percent: i64) -> Target {
     Target::SpendBy(SpendBy_Data {
@@ -24,7 +30,7 @@ fn spend_by(hours: i64, percent: i64) -> Target {
 }
 
 fn codex_target(target: Target) -> Memory {
-    let mut memory = Memory::default();
+    let mut memory = begun();
     memory
         .configure(
             Set::Target(ProviderTarget {
@@ -221,7 +227,7 @@ fn a_week_exactly_as_long_as_the_hours_is_paced_by_them() {
 
 #[test]
 fn a_session_spent_out_is_a_fault_in_the_pace() {
-    let memory = Memory::default();
+    let memory = begun();
     let reset = 10 * WEEK;
     let standing = |name: Name, used: i64| {
         reading(&[(name, reset, 300)], used, reset - 3600)
@@ -240,7 +246,7 @@ fn a_session_spent_out_is_a_fault_in_the_pace() {
 
 #[test]
 fn a_target_of_more_hours_than_the_week_lasts_is_refused_by_the_held_reading() {
-    let mut memory = Memory::default();
+    let mut memory = begun();
     let target = |hours| {
         Set::Target(ProviderTarget {
             provider: Provider::Codex,
@@ -296,7 +302,7 @@ fn a_target_of_more_hours_than_the_week_lasts_is_refused_by_the_held_reading() {
 
 #[test]
 fn hours_before_the_reset_are_a_whole_number_from_none_up() {
-    let mut memory = Memory::default();
+    let mut memory = begun();
     for refused in [
         Set::Target(ProviderTarget {
             provider: Provider::Codex,
@@ -316,7 +322,7 @@ fn hours_before_the_reset_are_a_whole_number_from_none_up() {
             "{refused:?}"
         );
     }
-    assert_eq!(memory.configuration(), Memory::default().configuration());
+    assert_eq!(memory.configuration(), begun().configuration());
     for admitted in [spend_by(0, 0), spend_by(24, 92), spend_by(1000, 100)] {
         assert!(
             memory
@@ -332,7 +338,7 @@ fn hours_before_the_reset_are_a_whole_number_from_none_up() {
         );
     }
     // A stored memory keeps the rule too: it is refused at the write.
-    let mut stored = Memory::default();
+    let mut stored = begun();
     stored.configuration.targets.0[0].target = spend_by(-3, 100);
     assert!(stored.configuration.validate().is_err());
 }

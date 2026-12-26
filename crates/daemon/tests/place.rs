@@ -1,114 +1,233 @@
-//! The daemon at a place shared with other Nexuses: it finds the place's
-//! directories, makes only its own sockets in them, and announces readiness
-//! once they listen.
-mod support;
+//! The Nexus in a place of its own, beside a translator the test plays.
 
-use energy_nexus_core::Memory;
-use energy_nexus_wire::{Admission, Framing, MemoryPathing, Persisted, Place, SocketPathing};
-use std::io::{BufRead, BufReader};
-use std::os::unix::net::UnixStream;
-use std::process::Stdio;
-use support::{declared, Daemon};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::process::{Child, Command};
+use std::sync::mpsc::{channel, Receiver, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration as Wait, UNIX_EPOCH};
 
-fn listens(place: &Place) {
-    for socket in [place.public(), place.meta()] {
-        UnixStream::connect(&socket)
-            .unwrap_or_else(|error| panic!("{} listens at readiness: {error}", socket.display()));
+use energy_nexus_core::{
+    Configuration, Memory, RedeemExpiring, RedeemUsedAtLeast, Schedule, Targets,
+};
+use energy_nexus_emission::{Consumption, Delivery, Emission, Outcome};
+use nexus::Unobserved;
+use signal_energy_nexus::*;
+use translator_contract::{Resting, Speaking, MATRIX};
+
+/// A second or two for what comes by itself.
+const SOON: Wait = Wait::from_secs(5);
+
+fn now() -> i64 {
+    UNIX_EPOCH.elapsed().unwrap().as_secs() as i64
+}
+fn reading(used: i64, resets: i64) -> Reading {
+    Reading {
+        provider: Provider::Codex,
+        allowed: Allowed(Some(true)),
+        window_vector: vec![Window {
+            name: Name::Week,
+            used: Used(Percent(used)),
+            resets: Resets(Some(Instant(resets))),
+            duration: Duration(Minutes(10_080)),
+        }],
+        reset_vector_option: Some(vec![Reset {
+            reset_id: ResetId("rc_1".into()),
+            reset_status: ResetStatus::Available,
+            expires: Expires(Some(Instant(now() + 600))),
+        }]),
+        at: At(Instant(now())),
+    }
+}
+
+struct Place {
+    directory: tempfile::TempDir,
+    nexus: Child,
+    /// What the translator says a provider gives, and what it was asked.
+    gives: Arc<Mutex<Result<Reading, Failure>>>,
+    emitted: Receiver<Emission>,
+}
+impl Drop for Place {
+    fn drop(&mut self) {
+        let _ = self.nexus.kill();
+        let _ = self.nexus.wait();
+    }
+}
+impl Place {
+    fn new(gives: Result<Reading, Failure>) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let recipient = Recipient(signal_flow::Address {
+            role: signal_flow::Role::Code,
+            domain: signal_flow::Domain::Energy,
+        });
+        let memory = Memory {
+            latest_vector: vec![],
+            configuration: Configuration {
+                threshold_vector: vec![Threshold {
+                    level: Level::Plenty,
+                    left: Left(Percent(50)),
+                }],
+                reminder_vector: vec![Reminder {
+                    provider: Provider::Codex,
+                    level: Level::Low,
+                    recipient,
+                }],
+                redeem_expiring: RedeemExpiring(Minutes(60)),
+                redeem_used_at_least: RedeemUsedAtLeast(Percent(50)),
+                targets: Targets(vec![]),
+                schedule: Schedule(vec![]),
+                override_vector: vec![],
+                baseline: Baseline(Percent(100)),
+                time_zone_option: None,
+            },
+        };
+        let archive = directory.path().join(MATRIX.0);
+        translator_contract::Archive(archive.to_str().unwrap().to_owned().leak())
+            .write(&memory)
+            .unwrap();
+        let listener = UnixListener::bind(directory.path().join("translator")).unwrap();
+        let gives = Arc::new(Mutex::new(gives));
+        let (told, emitted) = channel();
+        let given = Arc::clone(&gives);
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                let emission: Emission = stream.hear().unwrap();
+                let given = given.lock().unwrap().clone();
+                let outcome: Result<Outcome, Unobserved> = Ok(match &emission {
+                    Emission::CodexRateLimits => Outcome::CodexRateLimitsObserved(given),
+                    Emission::ClaudeUsage => Outcome::ClaudeUsageObserved(given),
+                    Emission::CodexConsumeReset(_) => {
+                        Outcome::CodexResetConsumed(Ok(Consumption::Reset))
+                    }
+                    Emission::Send(_) => Outcome::ReminderSent(Delivery::Sent),
+                });
+                stream.say(&outcome).unwrap();
+                told.send(emission).unwrap();
+            }
+        });
+        let nexus = Self::start(directory.path());
+        Self {
+            directory,
+            nexus,
+            gives,
+            emitted,
+        }
+    }
+    fn start(directory: &std::path::Path) -> Child {
+        Command::new(env!("CARGO_BIN_EXE_energy-nexus-daemon"))
+            .current_dir(directory)
+            .spawn()
+            .unwrap()
+    }
+    fn give(&self, given: Result<Reading, Failure>) {
+        *self.gives.lock().unwrap() = given;
+    }
+    fn say(&self, input: Input) -> UnixStream {
+        let socket = self.directory.path().join("nexus");
+        let mut stream = loop {
+            match UnixStream::connect(&socket) {
+                Ok(stream) => break stream,
+                Err(_) => thread::sleep(Wait::from_millis(10)),
+            }
+        };
+        stream.say(&input).unwrap();
+        stream
+    }
+    fn ask(&self, input: Input) -> Output {
+        self.say(input).hear().unwrap()
+    }
+    fn next(&self) -> Result<Emission, RecvTimeoutError> {
+        self.emitted.recv_timeout(SOON)
     }
 }
 
 #[test]
-fn a_daemon_listens_at_readiness_and_again_after_one_that_was_killed() {
-    let directory = tempfile::tempdir().unwrap();
-    let place = declared(directory.path());
-    let killed = Daemon::ready(&place, Stdio::inherit());
-    listens(&place);
-    drop(killed);
-    assert!(place.public().exists(), "its sockets are left");
-    let _daemon = Daemon::ready(&place, Stdio::inherit());
-    listens(&place);
+fn a_question_always_reads_and_a_change_is_told() {
+    let place = Place::new(Ok(reading(10, now() + 600)));
+    let mut subscriber = place.say(Input::Subscribe);
+    assert_eq!(subscriber.hear::<Output>().unwrap(), Output::Subscribed);
+    for used in [10, 11, 90] {
+        place.give(Ok(reading(used, now() + 600)));
+        let Output::Read(read) = place.ask(Input::Read(Provider::Codex)) else {
+            panic!("a Read")
+        };
+        assert_eq!(read.reading.window_vector[0].used, Used(Percent(used)));
+        assert_eq!((read.pace_vector.len(), read.failure_option), (1, None));
+        assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    }
+    // From none to Plenty, and from Plenty to Low, where a reminder is set.
+    for level in [Level::Plenty, Level::Low] {
+        let Output::Changed(changed) = subscriber.hear().unwrap() else {
+            panic!("a Changed")
+        };
+        assert_eq!(changed.level, level);
+    }
+    let Ok(Emission::Send(sent)) = place.next() else {
+        panic!("a Send")
+    };
+    assert_eq!((sent.provider, sent.level), (Provider::Codex, Level::Low));
 }
 
 #[test]
-fn a_missing_notify_socket_is_reported_in_the_daemons_journal() {
-    let directory = tempfile::tempdir().unwrap();
-    let place = declared(directory.path());
-    let notify = place.runtime.join("notify.sock");
-    let mut daemon = Daemon::spawn(&place, &notify, Stdio::piped());
-    let mut report = String::new();
-    BufReader::new(daemon.0.stderr.as_mut().unwrap())
-        .read_line(&mut report)
-        .unwrap();
-    assert!(
-        report.starts_with("energy-nexus: readiness not announced: "),
-        "{report:?}"
+fn a_failed_reading_is_answered_with_the_one_held_and_why() {
+    let failure = failed(Cause::Unreached("no way".into()));
+    let place = Place::new(Err(failure.clone()));
+    assert_eq!(
+        place.ask(Input::Read(Provider::Codex)),
+        Output::Refused(Refused::ProviderDown(failure.clone()))
     );
-}
-
-#[test]
-fn a_second_daemon_over_the_same_state_does_not_start() {
-    let directory = tempfile::tempdir().unwrap();
-    let place = declared(directory.path());
-    let _first = Daemon::ready(&place, Stdio::inherit());
-    let other = tempfile::tempdir().unwrap();
-    let split = Place {
-        runtime: other.path().into(),
-        ..place
+    let held = reading(10, now() + 600);
+    place.give(Ok(held.clone()));
+    place.ask(Input::Read(Provider::Codex));
+    place.give(Err(failure.clone()));
+    let Output::Read(read) = place.ask(Input::Read(Provider::Codex)) else {
+        panic!("a Read")
     };
-    let report = Daemon::refused(&split);
-    assert!(report.contains("energy.lock"), "{report}");
-    assert!(!split.public().exists() && !split.meta().exists());
+    assert_eq!((read.reading, read.failure_option), (held, Some(failure)));
 }
 
 #[test]
-fn a_daemon_whose_place_is_absent_does_not_start_or_make_it() {
-    let directory = tempfile::tempdir().unwrap();
-    let place = declared(directory.path());
-    std::fs::remove_dir(&place.runtime).unwrap();
-    let report = Daemon::refused(&place);
-    assert!(report.contains("is not a directory"), "{report}");
-    assert!(!place.runtime.exists());
+fn a_reset_is_read_with_nobody_asking_and_after_a_start() {
+    let mut place = Place::new(Ok(reading(10, now() + 1)));
+    place.ask(Input::Read(Provider::Codex));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    let resets = now() + 2;
+    place.give(Ok(reading(10, resets)));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits), "at the reset");
+    // Stopped before the next reset, and started after it.
+    place.nexus.kill().unwrap();
+    place.nexus.wait().unwrap();
+    for socket in ["nexus", "nexus-meta"] {
+        std::fs::remove_file(place.directory.path().join(socket)).unwrap();
+    }
+    while now() <= resets {
+        thread::sleep(Wait::from_millis(100));
+    }
+    place.give(Ok(reading(10, now() + 600)));
+    place.nexus = Place::start(place.directory.path());
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits), "at the start");
+    assert!(place.emitted.recv_timeout(Wait::from_secs(2)).is_err());
 }
 
 #[test]
-fn a_memory_of_the_format_before_is_served_and_written_in_this_one_by_the_next_change() {
-    use meta_signal_energy_nexus::{Call, Input, Output, Set};
-    use signal::{ByteViewable, Restorable, Signal, Signalizable};
-    use signal_energy_nexus::{Baseline, Caller, Percent, ProcessId, UserId};
-
-    let directory = tempfile::tempdir().unwrap();
-    let place = declared(directory.path());
-    let before = include_bytes!("fixtures/memory-6.rkyv");
-    std::fs::write(place.memory(), before).unwrap();
-    let daemon = Daemon::ready(&place, Stdio::piped());
-    assert_eq!(std::fs::read(place.memory()).unwrap(), before);
-    let call = Call {
-        caller: Caller {
-            process_id: ProcessId(1),
-            user_id: UserId(1),
-        },
-        input: Input::Configure(Set::Baseline(Baseline(Percent(50)))),
+fn a_redeem_reads_first_and_spends_one_reset_under_one_key() {
+    let place = Place::new(Ok(reading(10, now() + 600)));
+    let redeem = || place.ask(Input::Redeem(Provider::Codex));
+    assert!(matches!(redeem(), Output::Refused(Refused::RuleRefused(_))));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    place.give(Ok(reading(60, now() + 600)));
+    let Output::Redeemed(reset) = redeem() else {
+        panic!("a Redeemed")
     };
-    let mut meta = UnixStream::connect(place.meta()).unwrap();
-    meta.write_frame(call.signalize().unwrap().bytes()).unwrap();
-    let answer = Signal::<Output>::from(meta.read_frame().unwrap());
-    assert!(matches!(answer.restore(), Ok(Output::Configured(_))));
-    assert!(matches!(
-        Memory::admit(&place.memory()),
-        Ok(Admission::Admitted(memory)) if memory.configuration.baseline.0 == Percent(50)
-    ));
-    let report = daemon.journal();
-    assert!(report.contains("the format before this one"), "{report}");
-}
-
-#[test]
-fn a_daemon_over_a_foreign_memory_does_not_start_and_leaves_it() {
-    let directory = tempfile::tempdir().unwrap();
-    let place = declared(directory.path());
-    let foreign: Vec<u8> = (0..4096u32).map(|n| (n % 251) as u8).collect();
-    std::fs::write(place.memory(), &foreign).unwrap();
-    let report = Daemon::refused(&place);
-    assert!(report.contains("is no Energy memory"), "{report}");
-    assert_eq!(std::fs::read(place.memory()).unwrap(), foreign);
-    assert_eq!(std::fs::read_dir(&place.runtime).unwrap().count(), 0);
+    assert_eq!(reset.reset_status, ResetStatus::Redeemed);
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    let Ok(Emission::Send(_)) = place.next() else {
+        panic!("60 used is Low, and reminded")
+    };
+    let Ok(Emission::CodexConsumeReset(consume)) = place.next() else {
+        panic!("a consume")
+    };
+    assert_eq!(consume.reset_id, ResetId("rc_1".into()));
+    assert_eq!(consume.idempotency.0, "energy:rc_1");
 }

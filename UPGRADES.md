@@ -1,5 +1,40 @@
 # Upgrades
 
+## 0.13.0 — Beside Flow 1.6.0, on the shared translator
+
+No turn end is read any more. A question always reads its provider, a redeem
+reads first, and a window's reset is read a second after it. So a level is
+found when somebody asks, or at a reset, and a reminder is sent then.
+
+The two contracts are in this repository, `crates/signal` and
+`crates/meta-signal`, each with this version: `signal-energy-nexus` and
+`meta-signal-energy-nexus` are not taken from their own repositories any more.
+
+- `Read` answers `{ Reading ⟦Pace⟧ Option<Failure> }`: whether turn ends come
+  is out.
+- A Recipient is an address of Flow's own, `{ Code Energy }`.
+- `CodexProgram` and `Credentials` are no settings: they are in the
+  translator's `programs.datom`, said whole to `tuning`. `Cause.Unset` is out
+  with them.
+- There is no greeting and no Caller.
+
+Memory is not upgraded. The settings are written once in `matrix.datom`, with
+the latest readings or none, and compiled; `energy.rkyv` and `energy.lock` are
+read by nothing.
+
+Both programs run in one directory and take no argument: `README.md` has what
+is there. The unit takes its own sockets away before each start, sets
+`WorkingDirectory`, and is not `Type=notify` any more. The commands
+`energy-nexus` and `energy-nexus-meta`, and their configuration file, are
+gone: `say translator` and `say translator-meta` are the same. `energy-pace`
+takes the `nexus` socket first.
+
+## 0.10.2 — A reading within the reset's own second is read once more
+
+Contracts and Memory are those of 0.10.0. A provider may tell its old window
+for a moment after the reset: a reading taken in that second keeps the alarm
+of the second after it.
+
 ## 0.10.1 — What the audit found, where the mend is no larger
 
 Contracts and Memory are those of 0.10.0.

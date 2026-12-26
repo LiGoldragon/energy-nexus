@@ -1,0 +1,10 @@
+{ []
+  { [ { Plenty 50 } { Fair 20 } { Low 0 } ]
+    []
+    1440
+    1
+    [ { Claude SpendBy.{ 24 100 } } { Codex SpendBy.{ 24 100 } } ]
+    []
+    []
+    100
+    None } }

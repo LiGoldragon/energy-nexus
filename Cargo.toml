@@ -1,32 +1,27 @@
 [workspace]
-members = [
-    "crates/core",
-    "crates/emission",
-    "crates/wire",
-    "crates/daemon",
-    "crates/translator",
-]
+members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
+version = "0.13.0"
 edition = "2021"
 rust-version = "1.89"
 
 [workspace.dependencies]
-signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "ffdee71069395d8fd00577e5a7caa23b4516f67e", default-features = false }
-meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "04366d75d7e82fabacda39e613adf16b8ee85164", default-features = false }
-# Energy's public contracts and Memory keep their existing Flow value types.
-# Only the translator and its Flow peers use the contract served on Ouranos.
-running-flow = { package = "signal-flow", git = "https://github.com/LiGoldragon/flow", rev = "2219e1b8f6c96c0a9113b41210115a96e4526b92", default-features = false }
-running-flow-ethos = { package = "flow-ethos", git = "https://github.com/LiGoldragon/flow", rev = "2219e1b8f6c96c0a9113b41210115a96e4526b92", default-features = false }
-# The next two dependencies describe the archived Energy types.
-signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd", default-features = false }
-flow-ethos = { git = "https://github.com/LiGoldragon/flow", rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd", default-features = false }
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c" }
-protos = { git = "https://github.com/LiGoldragon/protos", rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3" }
+signal-energy-nexus = { path = "crates/signal" }
+meta-signal-energy-nexus = { path = "crates/meta-signal" }
+energy-nexus-core = { path = "crates/core" }
+energy-nexus-emission = { path = "crates/emission" }
+
+# Flow's train: what the Flow Nexus speaks, and the translator both stand on.
+signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "3f00b1e76847c0168ddaea91d096271a20a74677" }
+translator = { git = "https://github.com/LiGoldragon/translator", rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722" }
+translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722" }
+nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "96e32521f36ea84992d21f12369a21605502f339", default-features = false }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", features = ["rkyv"] }
+protos = { git = "https://github.com/LiGoldragon/protos", rev = "ad0264ba8929758e43fd0be1cf2d79a893326d4a", features = ["rkyv"] }
+rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 # The owner's time zone: the system's, or a configured IANA name read from the
 # bundled database, so a name resolves alike on every host and in every build.
 jiff = { version = "0.2", default-features = false, features = ["std", "tz-system", "tzdb-bundle-always"] }
-tokio = { version = "1", default-features = false }
-rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }

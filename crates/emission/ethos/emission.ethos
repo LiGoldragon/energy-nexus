@@ -1,17 +1,19 @@
+; What the Energy Nexus wants done in the world, each made by its translator,
+; with one outcome, in the same order.
 Emission
-[ :signal_energy_nexus:[ Reading ResetId Recipient Level Provider Failure CodexProgram ClaudeCredentials ] ]
-[ CodexRateLimits                                          ; one external call per emission, the n-th outcome its own
-  CodexConsumeReset
-  ClaudeUsage
-  Send ]
-[ CodexRateLimitsObserved.Observation                      ; Codex's rate limits, read through its app-server
-  CodexResetConsumed.Consumption                           ; one reset consumed, idempotently
-  ClaudeUsageObserved.Observation                          ; Claude's usage, read with its credentials
-  ReminderSent.Delivery ]                                  ; one reminder sent through the Flow Nexus socket
-[ CodexRateLimits.{ CodexProgram }
-  ClaudeUsage.{ ClaudeCredentials }
-  CodexConsumeReset.{ CodexProgram ResetId Idempotency.String }
+[ :signal_energy_nexus:[ Reading ResetId Recipient Level Provider Failure ]
+  :signal_flow:[ Output ] ]
+[ CodexRateLimits                                          ; Codex's rate limits, read through its app-server
+  CodexConsumeReset                                        ; one reset consumed; asked again with the same Idempotency, it is the same one
+  ClaudeUsage                                              ; Claude's usage, read with its credentials
+  Send ]                                                   ; one reminder, a Notice of Flow's
+[ CodexRateLimitsObserved.Result<Reading Failure>
+  CodexResetConsumed.Result<Consumption Failure>
+  ClaudeUsageObserved.Result<Reading Failure>
+  ReminderSent.Delivery ]
+[ CodexConsumeReset.{ ResetId Idempotency.String }
   Send.{ Recipient Provider Level }
-  Observation.[ Observed.Reading Down.Failure ]            ; what the translator observed, or the provider down and how
-  Consumption.[ Reset NothingToReset NoCredit AlreadyRedeemed Down.Failure ] ; Codex's own four outcomes of a reset, or no outcome and why
-  Delivery.[ Sent Down ] ]                                 ; the reminder submitted, or not
+  Consumption.[ Reset NothingToReset NoCredit AlreadyRedeemed ] ; Codex's own four words
+  Delivery.[ Sent                                          ; Flow took the reminder,
+             Untaken.Output                                ;   or answered this in place of it,
+             Unanswered.String ] ]                         ;   or gave no answer, and why

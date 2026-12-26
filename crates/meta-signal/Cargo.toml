@@ -1,0 +1,16 @@
+[package]
+name = "meta-signal-energy-nexus"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "The Energy Nexus's meta contract: every value a person sets"
+
+[features]
+datom = ["dep:datom-codec", "dep:protos", "signal/datom", "signal-energy-nexus/datom"]
+
+[dependencies]
+datom-codec = { workspace = true, optional = true }
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+signal.workspace = true
+signal-energy-nexus.workspace = true

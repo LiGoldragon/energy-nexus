@@ -1,23 +1,23 @@
-use datom_codec::{Actualizing, Potential};
-use energy_nexus_translator::cli::configured_place;
-use energy_nexus_translator::{budget, compact, TextClienting};
-use energy_nexus_wire::Place;
-use signal_energy_nexus::{
-    Decimating, Output, Provider, Read_Data, Standing, Target, TurnEndSubscription,
-};
+//! `energy-pace <nexus socket> [Claude|Codex]`: the pace, in words.
 
-fn read(place: &Place, provider: &Provider) -> Result<Read_Data, String> {
-    let mut answer = String::new();
-    place.request(&format!("Read.{provider:?}"), false, |text| answer = text)?;
-    match Potential::<Output>::from(answer.as_str()).actualize(&mut budget()) {
-        Ok(Output::Read(read)) => Ok(read),
-        _ => Err(answer),
+use std::io;
+use std::os::unix::net::UnixStream;
+
+use datom_codec::Decimating;
+use signal_energy_nexus::{Input, Output, Provider, Read_Data, Standing, Target};
+use translator::Worded;
+use translator_contract::Speaking;
+
+fn read(socket: &str, provider: &Provider) -> io::Result<Read_Data> {
+    let mut nexus = UnixStream::connect(socket)?;
+    nexus.say(&Input::Read(provider.clone()))?;
+    match nexus.hear()? {
+        Output::Read(read) => Ok(read),
+        other => Err(io::Error::other(other.word())),
     }
 }
-
-/// When the reading was read, and how long ago, in the system's zone; and
-/// what the answer says of it: why it is not a new one, and whether Flow's
-/// turn ends reach the Nexus.
+/// When the reading was read, and how long ago, in the system's zone; and why
+/// it is not a new one.
 fn when(read: &Read_Data) {
     let zone = jiff::tz::TimeZone::system();
     let local = |seconds: i64| match jiff::Timestamp::from_second(seconds) {
@@ -37,26 +37,9 @@ fn when(read: &Read_Data) {
     let provider = &read.reading.provider;
     println!("{provider:?} read at {}, {age} ago.", local(at));
     if let Some(failure) = &read.failure_option {
-        println!(
-            "{provider:?} could not be read since: {}.",
-            compact(failure)
-        );
-    }
-    match &read.turn_end_subscription {
-        TurnEndSubscription::Held => {}
-        TurnEndSubscription::Absent => {
-            println!("No turn end reaches Energy.")
-        }
-        TurnEndSubscription::Mismatched(mismatch) => println!(
-            "Flow has refused Energy's turn-end subscription since {}, contract mismatch \
-             (Flow {}, Energy {}): no turn end reaches Energy.",
-            local(mismatch.since.0 .0),
-            mismatch.flow_contract.0 .0,
-            mismatch.own_contract.0 .0
-        ),
+        println!("{provider:?} could not be read since: {}.", failure.word());
     }
 }
-
 fn show(read: &Read_Data) {
     when(read);
     for window in &read.reading.window_vector {
@@ -93,27 +76,25 @@ fn show(read: &Read_Data) {
     }
 }
 
-/// `energy-pace [Claude|Codex]`: no place is typed; it is the
-/// configuration's, `$XDG_CONFIG_HOME/nexus/energy-nexus.datom`. A provider
-/// with no reading is told, and the next is shown.
+/// A provider with no reading is told, and the next is shown.
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    let providers = match arguments.as_slice() {
-        [] => vec![Provider::Claude, Provider::Codex],
-        [only] if only == "Claude" => vec![Provider::Claude],
-        [only] if only == "Codex" => vec![Provider::Codex],
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let (socket, providers) = match arguments[..] {
+        [socket] => (socket, vec![Provider::Claude, Provider::Codex]),
+        [socket, "Claude"] => (socket, vec![Provider::Claude]),
+        [socket, "Codex"] => (socket, vec![Provider::Codex]),
         _ => {
-            eprintln!("usage: energy-pace [Claude|Codex]; the place is read from $XDG_CONFIG_HOME/nexus/energy-nexus.datom");
+            eprintln!("energy-pace <nexus socket> [Claude|Codex]");
             std::process::exit(2)
         }
     };
-    let place = configured_place();
     let mut code = 0;
     for provider in providers {
-        match read(&place, &provider) {
+        match read(socket, &provider) {
             Ok(read) => show(&read),
-            Err(answer) => {
-                eprintln!("{provider:?} not read: {}", answer.trim());
+            Err(error) => {
+                eprintln!("{provider:?} not read: {error}");
                 code = 1;
             }
         }

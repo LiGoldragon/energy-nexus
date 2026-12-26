@@ -1,0 +1,4 @@
+{ { codex [ app-server ] }
+  { https://api.anthropic.com/api/oauth/usage /home/user/.claude/.credentials.json }
+  /run/user/1000/flow/nexus
+  30000 }

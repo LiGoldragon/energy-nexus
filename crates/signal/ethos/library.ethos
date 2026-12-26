@@ -1,0 +1,47 @@
+; The Energy vocabulary: what a provider said of its usage, and what the
+; Nexus makes of it.
+Library
+[ :signal_flow:[ Address ] ]                               ; whom a reminder is sent to, by its address in Flow
+[ Provider.[ Claude Codex ]                                ; the providers whose energy is observed
+  Percent.Integer
+  Instant.Integer                                          ; Unix seconds
+  Minutes.Integer
+  Used.Percent
+  Expected.Percent
+  Hours.Integer
+  Hour.Integer                                             ; 0 to 23, in the owner's local time
+  Weekday.[ Monday Tuesday Wednesday Thursday Friday Saturday Sunday ]
+  Usefulness.Percent                                       ; what an hour counts for; 100 is an hour at full use
+  Baseline.Percent                                         ; the usefulness of an hour no span names
+  Span.{ ⟦ Weekday ⟧ From.Hour To.Hour Usefulness }        ; on these days, between these hours, an hour counts this much
+  Override.{ Since.Instant Until.Instant Usefulness }      ; between these two instants, whatever the schedule says, an hour counts this much
+  TimeZone.String                                          ; the owner's time zone, an IANA name, America/Mexico_City
+  Window.{ Name.[ Session Week FableWeek ] Used Resets.Option<Instant> Duration.Minutes } ; one provider rate-limit window; none is one whose reset the provider does not name
+  ResetId.String
+  ResetStatus.[ Available Redeeming Redeemed Unknown ]     ; the provider's reset-credit state, in its own four words
+  Reset.{ ResetId ResetStatus Expires.Option<Instant> }    ; one reset credit; none is one that does not expire
+  Reading.{ Provider                                       ; one live provider observation
+            Allowed.Option<Boolean>                        ; the provider's own word on whether usage is allowed; none when it gives none
+            ⟦ Window ⟧
+            Option<⟦ Reset ⟧>                              ; its reset credits; none when it does not list them
+            At.Instant }
+  Failure.{ Cause Status.Option<HttpStatus> RetryAfter.Option<Seconds> } ; one call to a provider that failed: why, the answer's status, and when the provider said to come back
+  Cause.[ CredentialsUnreadable.String                     ; the credentials file gave no token, and why
+          Unreached.String                                 ; the provider gave no answer, in the words that came instead
+          Refused                                          ; the provider answered with a status that is not a success
+          AnswerUnreadable.String ]                        ; the provider answered, and what is read there was not understood, and why
+  HttpStatus.Integer                                       ; the status of the provider's answer
+  Seconds.Integer                                          ; the provider's retry-after, whole seconds from the answer
+  Level.[ Plenty Fair Low Out ]                            ; the derived availability level
+  Threshold.{ Level Left.Percent }                         ; one level boundary
+  Recipient.Address
+  Reminder.{ Provider Level Recipient }                    ; a reminder destination and crossing
+  Target.[ Even                                            ; how usage is intended to be spent: the window evenly,
+           SpendBy.{ Hours Percent } ]                     ; or this much of it by this many hours before the window resets, each window
+  ProviderTarget.{ Provider Target }                       ; one provider's pace target, applied to its Week and FableWeek windows
+  Pace.{ Provider Name Target Expected Used Standing.[ Over Under On Spent ] ; actual usage against its target, time in useful hours; Spent is a Session spent out, a fault in the pace of work
+         HoursLeft.Hours                                   ; the hours left in the window, to its target
+         UsefulLeft.Decimal                                ; those hours, each counted at its usefulness
+         PerUsefulHour.Decimal } ]                         ; percent left per useful hour left
+[]
+[]

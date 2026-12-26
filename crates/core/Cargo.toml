@@ -1,27 +1,33 @@
 [package]
-name="energy-nexus-core"
-version = "0.10.1"
-edition.workspace=true
-rust-version.workspace=true
-build = "build.rs"
+name = "energy-nexus-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "What the Energy Nexus remembers, and its rules: level, pace, redeem"
 
 [features]
-default = []
-# The generated records' datom derives; the Nexus process builds without them.
-datom = ["dep:datom-codec", "signal-energy-nexus/datom", "meta-signal-energy-nexus/datom"]
+datom = ["dep:protos", "meta-signal-energy-nexus/datom", "signal-energy-nexus/datom"]
 
 [dependencies]
-signal-energy-nexus.workspace=true
-meta-signal-energy-nexus.workspace=true
-energy-nexus-wire={path="../wire"}
-rkyv.workspace=true
-jiff.workspace=true
-datom-codec={workspace=true,optional=true}
-
-[build-dependencies]
-ethos-zero={git="https://github.com/LiGoldragon/ethos-zero",rev="e6081fccf52a60b8facd8f66b79f733f5e093689"}
+datom-codec.workspace = true
+jiff.workspace = true
+meta-signal-energy-nexus.workspace = true
+protos = { workspace = true, optional = true }
+rkyv.workspace = true
+signal.workspace = true
+signal-energy-nexus.workspace = true
 
 [dev-dependencies]
-signal-flow.workspace=true
-flow-ethos.workspace=true
-tempfile = "3"
+translator.workspace = true
+
+[[test]]
+name = "rules"
+required-features = ["datom"]
+
+[[test]]
+name = "spend_by_recurrence"
+required-features = ["datom"]
+
+[[test]]
+name = "useful_hours"
+required-features = ["datom"]

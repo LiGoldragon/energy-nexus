@@ -1,0 +1,18 @@
+; The Energy Nexus's ordinary contract. The n-th output answers the n-th
+; input; Changed answers none, and Refused may answer any.
+Signal
+[ :crate:[ Provider Reading Level Reset Pace Failure ] ]
+[ Read.Provider                                            ; the provider is read, now
+  Subscribe
+  Redeem.Provider ]
+[ Read.{ Reading ⟦ Pace ⟧ Option<Failure> }                ; the reading, and the pace of each window whose reset is named; with a failure, the reading held from before, and why there is no new one
+  Subscribed
+  Redeemed.Reset
+  Changed.{ Provider Level Reading }                       ; one level change, pushed to who subscribed
+  Refused ]
+[ Refused.[ ProviderDown.Failure                           ; the provider gave nothing, and why
+            NoReset                                        ; no reset is available
+            NothingToReset                                 ; Codex: no window is eligible for a reset
+            NoCredit                                       ; Codex: the account has no reset
+            AlreadyRedeemed                                ; Codex: this very redeem was already carried out
+            RuleRefused.String ] ]

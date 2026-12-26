@@ -83,10 +83,20 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "energy-nexus-wire" = rec {
-      packageId = "energy-nexus-wire";
+    "meta-signal-energy-nexus" = rec {
+      packageId = "meta-signal-energy-nexus";
       build = internal.buildRustCrateWithFeatures {
-        packageId = "energy-nexus-wire";
+        packageId = "meta-signal-energy-nexus";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "signal-energy-nexus" = rec {
+      packageId = "signal-energy-nexus";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "signal-energy-nexus";
       };
 
       # Debug support which might change between releases.
@@ -135,16 +145,6 @@ rec {
           "default" = [ "std" ];
           "rustc-dep-of-std" = [ "core" ];
         };
-      };
-      "autocfg" = rec {
-        crateName = "autocfg";
-        version = "1.5.1";
-        edition = "2015";
-        sha256 = "0lqasy5i30flcgih1b50kvsk6z32g09r1q4ql7q81pj6228jy0zj";
-        authors = [
-          "Josh Stone <cuviper@gmail.com>"
-        ];
-
       };
       "base64" = rec {
         crateName = "base64";
@@ -307,16 +307,6 @@ rec {
           "rustc-dep-of-std" = [ "core" ];
         };
       };
-      "cfg_aliases" = rec {
-        crateName = "cfg_aliases";
-        version = "0.2.2";
-        edition = "2018";
-        sha256 = "09rm3dv28gbsal7w6q76lg2nfyn8wp789ska9b8vr1w750xfhygh";
-        authors = [
-          "Zicklag <zicklag@katharostech.com>"
-        ];
-
-      };
       "crc32fast" = rec {
         crateName = "crc32fast";
         version = "1.5.4";
@@ -337,26 +327,26 @@ rec {
         };
         resolvedDefaultFeatures = [ "std" ];
       };
-      "datom-codec 0.35.0" = rec {
+      "datom-codec" = rec {
         crateName = "datom-codec";
-        version = "0.35.0";
+        version = "0.43.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/datom-codec";
-          rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f";
-          sha256 = "0cszqvhc6vs0n0ryqapnzlgga6fsj9nkbk0yil6mvd8vi9y2w33k";
+          rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b";
+          sha256 = "1rr9d2351f8rzmyr93xqygdvx6zy4p6wp50zv389bchw76mrb3bq";
         };
         libName = "datom_codec";
         dependencies = [
           {
             name = "datom-codec-derive";
-            packageId = "datom-codec-derive 0.33.0";
+            packageId = "datom-codec-derive";
             rename = "derive";
           }
           {
             name = "protos";
-            packageId = "protos 0.34.2";
+            packageId = "protos";
           }
           {
             name = "rkyv";
@@ -371,78 +361,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "rkyv" ];
       };
-      "datom-codec 0.40.0" = rec {
-        crateName = "datom-codec";
-        version = "0.40.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/datom-codec";
-          rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c";
-          sha256 = "1xp81lq04127p3a145b72g7k43c6j90rwykcnjd7hqn5xypscfga";
-        };
-        libName = "datom_codec";
-        dependencies = [
-          {
-            name = "datom-codec-derive";
-            packageId = "datom-codec-derive 0.35.0";
-            rename = "derive";
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.37.0";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-        ];
-        features = {
-          "rkyv" = [ "dep:rkyv" "protos/rkyv" ];
-        };
-        resolvedDefaultFeatures = [ "rkyv" ];
-      };
-      "datom-codec-derive 0.33.0" = rec {
+      "datom-codec-derive" = rec {
         crateName = "datom-codec-derive";
-        version = "0.33.0";
+        version = "0.36.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/datom-codec";
-          rev = "8c83c8ec4072a5d5ade1faca752d5b1c3a277f2f";
-          sha256 = "0cszqvhc6vs0n0ryqapnzlgga6fsj9nkbk0yil6mvd8vi9y2w33k";
-        };
-        procMacro = true;
-        libName = "datom_codec_derive";
-        dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "syn";
-            packageId = "syn 2.0.119";
-            features = [ "full" ];
-          }
-        ];
-
-      };
-      "datom-codec-derive 0.35.0" = rec {
-        crateName = "datom-codec-derive";
-        version = "0.35.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/datom-codec";
-          rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c";
-          sha256 = "1xp81lq04127p3a145b72g7k43c6j90rwykcnjd7hqn5xypscfga";
+          rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b";
+          sha256 = "1rr9d2351f8rzmyr93xqygdvx6zy4p6wp50zv389bchw76mrb3bq";
         };
         procMacro = true;
         libName = "datom_codec_derive";
@@ -486,19 +413,15 @@ rec {
       };
       "energy-nexus-core" = rec {
         crateName = "energy-nexus-core";
-        version = "0.10.1";
+        version = "0.13.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/core; };
         libName = "energy_nexus_core";
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
-            optional = true;
-          }
-          {
-            name = "energy-nexus-wire";
-            packageId = "energy-nexus-wire";
+            packageId = "datom-codec";
+            features = [ "rkyv" ];
           }
           {
             name = "jiff";
@@ -509,7 +432,12 @@ rec {
           {
             name = "meta-signal-energy-nexus";
             packageId = "meta-signal-energy-nexus";
-            usesDefaultFeatures = false;
+          }
+          {
+            name = "protos";
+            packageId = "protos";
+            optional = true;
+            features = [ "rkyv" ];
           }
           {
             name = "rkyv";
@@ -518,41 +446,29 @@ rec {
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
           {
-            name = "signal-energy-nexus";
-            packageId = "signal-energy-nexus";
+            name = "signal";
+            packageId = "signal";
             usesDefaultFeatures = false;
           }
-        ];
-        buildDependencies = [
           {
-            name = "ethos-zero";
-            packageId = "ethos-zero 36.0.0";
+            name = "signal-energy-nexus";
+            packageId = "signal-energy-nexus";
           }
         ];
         devDependencies = [
           {
-            name = "flow-ethos";
-            packageId = "flow-ethos 0.62.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "signal-flow";
-            packageId = "signal-flow 0.93.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
+            name = "translator";
+            packageId = "translator";
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "signal-energy-nexus/datom" "meta-signal-energy-nexus/datom" ];
+          "datom" = [ "dep:protos" "meta-signal-energy-nexus/datom" "signal-energy-nexus/datom" ];
         };
-        resolvedDefaultFeatures = [ "datom" "default" ];
+        resolvedDefaultFeatures = [ "datom" ];
       };
       "energy-nexus-daemon" = rec {
         crateName = "energy-nexus-daemon";
-        version = "0.10.1";
+        version = "0.13.0";
         edition = "2021";
         crateBin = [
           {
@@ -572,102 +488,75 @@ rec {
             packageId = "energy-nexus-emission";
           }
           {
-            name = "energy-nexus-wire";
-            packageId = "energy-nexus-wire";
-          }
-          {
             name = "meta-signal-energy-nexus";
             packageId = "meta-signal-energy-nexus";
+          }
+          {
+            name = "nexus";
+            packageId = "nexus";
             usesDefaultFeatures = false;
           }
           {
-            name = "nix";
-            packageId = "nix";
+            name = "rustix";
+            packageId = "rustix";
             features = [ "time" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
           }
           {
             name = "signal-energy-nexus";
             packageId = "signal-energy-nexus";
-            usesDefaultFeatures = false;
           }
           {
-            name = "tokio";
-            packageId = "tokio";
-            usesDefaultFeatures = false;
-            features = [ "rt" "time" "sync" "macros" ];
+            name = "translator-contract";
+            packageId = "translator-contract 0.1.1";
           }
         ];
         devDependencies = [
           {
-            name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
-          }
-          {
-            name = "energy-nexus-translator";
-            packageId = "energy-nexus-translator";
-          }
-          {
-            name = "flow-ethos";
-            packageId = "flow-ethos 0.62.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "meta-signal-energy-nexus";
-            packageId = "meta-signal-energy-nexus";
-            usesDefaultFeatures = false;
-            features = [ "datom" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.37.0";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
             name = "signal-flow";
-            packageId = "signal-flow 0.91.0";
-            rename = "running-flow";
-            usesDefaultFeatures = false;
+            packageId = "signal-flow";
           }
           {
             name = "tempfile";
             packageId = "tempfile";
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            usesDefaultFeatures = false;
-            features = [ "rt" "time" "sync" "macros" "test-util" ];
           }
         ];
 
       };
       "energy-nexus-emission" = rec {
         crateName = "energy-nexus-emission";
-        version = "0.10.1";
+        version = "0.13.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "energy_nexus_emission";
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
+            packageId = "datom-codec";
             optional = true;
+            features = [ "rkyv" ];
+          }
+          {
+            name = "nexus";
+            packageId = "nexus";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "protos";
+            packageId = "protos";
+            optional = true;
+            features = [ "rkyv" ];
           }
           {
             name = "rkyv";
             packageId = "rkyv";
             usesDefaultFeatures = false;
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            optional = true;
           }
           {
             name = "signal";
@@ -677,33 +566,51 @@ rec {
           {
             name = "signal-energy-nexus";
             packageId = "signal-energy-nexus";
-            usesDefaultFeatures = false;
           }
-        ];
-        buildDependencies = [
           {
-            name = "ethos-zero";
-            packageId = "ethos-zero 36.0.0";
+            name = "signal-flow";
+            packageId = "signal-flow";
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+            optional = true;
+          }
+          {
+            name = "time";
+            packageId = "time";
+            optional = true;
+            features = [ "parsing" ];
+          }
+          {
+            name = "translator";
+            packageId = "translator";
+            optional = true;
+          }
+          {
+            name = "translator-contract";
+            packageId = "translator-contract 0.1.1";
+          }
+          {
+            name = "ureq";
+            packageId = "ureq";
+            optional = true;
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "signal-energy-nexus/datom" ];
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "signal-energy-nexus/datom" "signal-flow/datom" "translator-contract/datom" ];
+          "emit" = [ "datom" "dep:nexus" "dep:serde_json" "dep:tempfile" "dep:time" "dep:translator" "dep:ureq" ];
         };
-        resolvedDefaultFeatures = [ "datom" "default" ];
+        resolvedDefaultFeatures = [ "datom" "emit" ];
       };
       "energy-nexus-translator" = rec {
         crateName = "energy-nexus-translator";
-        version = "0.10.1";
+        version = "0.13.0";
         edition = "2021";
         crateBin = [
           {
-            name = "energy-nexus";
-            path = "src/bin/energy-nexus.rs";
-            requiredFeatures = [ ];
-          }
-          {
-            name = "energy-nexus-meta";
-            path = "src/bin/energy-nexus-meta.rs";
+            name = "energy-compile";
+            path = "src/bin/energy-compile.rs";
             requiredFeatures = [ ];
           }
           {
@@ -718,31 +625,21 @@ rec {
           }
         ];
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/translator; };
-        libName = "energy_nexus_translator";
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
+            packageId = "datom-codec";
+            features = [ "rkyv" ];
+          }
+          {
+            name = "energy-nexus-core";
+            packageId = "energy-nexus-core";
+            features = [ "datom" ];
           }
           {
             name = "energy-nexus-emission";
             packageId = "energy-nexus-emission";
-            features = [ "datom" ];
-          }
-          {
-            name = "energy-nexus-wire";
-            packageId = "energy-nexus-wire";
-          }
-          {
-            name = "flow-ethos";
-            packageId = "flow-ethos 0.60.0";
-            rename = "running-flow-ethos";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "flow-ethos";
-            packageId = "flow-ethos 0.62.0";
-            usesDefaultFeatures = false;
+            features = [ "emit" ];
           }
           {
             name = "jiff";
@@ -753,100 +650,25 @@ rec {
           {
             name = "meta-signal-energy-nexus";
             packageId = "meta-signal-energy-nexus";
-            usesDefaultFeatures = false;
             features = [ "datom" ];
           }
           {
-            name = "nix";
-            packageId = "nix";
-            features = [ "socket" "poll" "inotify" "event" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.37.0";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "signal";
-            packageId = "signal";
+            name = "nexus";
+            packageId = "nexus";
             usesDefaultFeatures = false;
           }
           {
             name = "signal-energy-nexus";
             packageId = "signal-energy-nexus";
-            usesDefaultFeatures = false;
             features = [ "datom" ];
           }
           {
-            name = "signal-flow";
-            packageId = "signal-flow 0.91.0";
-            rename = "running-flow";
-            usesDefaultFeatures = false;
+            name = "translator";
+            packageId = "translator";
           }
           {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-          {
-            name = "time";
-            packageId = "time";
-            features = [ "parsing" ];
-          }
-          {
-            name = "ureq";
-            packageId = "ureq";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 36.0.0";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "nix";
-            packageId = "nix";
-            features = [ "socket" "signal" ];
-          }
-        ];
-        features = {
-          "default" = [ "datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "energy-nexus-wire" = rec {
-        crateName = "energy-nexus-wire";
-        version = "0.10.1";
-        edition = "2021";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/wire; };
-        libName = "energy_nexus_wire";
-        dependencies = [
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-        ];
-        devDependencies = [
-          {
-            name = "tempfile";
-            packageId = "tempfile";
+            name = "translator-contract";
+            packageId = "translator-contract 0.1.1";
           }
         ];
 
@@ -899,23 +721,27 @@ rec {
         };
         resolvedDefaultFeatures = [ "std" ];
       };
-      "ethos-zero 32.4.0" = rec {
+      "ethos-zero" = rec {
         crateName = "ethos-zero";
-        version = "32.4.0";
+        version = "54.0.0";
         edition = "2024";
         crateBin = [];
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/ethos-zero";
-          rev = "689ad7551f02b832ba7f4cab983f062aad305a39";
-          sha256 = "070xqzkx017wnahhy4y5bl4nm06l5v6jm04lbkz1sycmd66kk6gp";
+          rev = "75fa8a10689914efbead641e12c85e787e719a79";
+          sha256 = "0cb64m03zm87hr1gnkhpdrhsssv0pi4xgdvk6mymf60bncvvmi8n";
         };
         libName = "ethos_zero";
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
+            packageId = "datom-codec";
             features = [ "rkyv" ];
+          }
+          {
+            name = "fnv";
+            packageId = "fnv";
           }
           {
             name = "prettyplease";
@@ -927,59 +753,7 @@ rec {
           }
           {
             name = "protos";
-            packageId = "protos 0.34.2";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "syn";
-            packageId = "syn 3.0.9";
-            features = [ "full" ];
-          }
-        ];
-        features = {
-          "default" = [ "datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "ethos-zero 36.0.0" = rec {
-        crateName = "ethos-zero";
-        version = "36.0.0";
-        edition = "2024";
-        crateBin = [];
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/ethos-zero";
-          rev = "e6081fccf52a60b8facd8f66b79f733f5e093689";
-          sha256 = "1y2d0jm5gmblnh9k1r2bpbz2fkjimd47vyk781npwv2gzrd9yd60";
-        };
-        libName = "ethos_zero";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "prettyplease";
-            packageId = "prettyplease";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.37.0";
+            packageId = "protos";
             features = [ "rkyv" ];
           }
           {
@@ -1077,87 +851,19 @@ rec {
         };
         resolvedDefaultFeatures = [ "any_impl" "default" "miniz_oxide" "runtime_detection" "rust_backend" ];
       };
-      "flow-ethos 0.60.0" = rec {
-        crateName = "flow-ethos";
-        version = "0.60.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/flow";
-          rev = "2219e1b8f6c96c0a9113b41210115a96e4526b92";
-          sha256 = "1m5smkdm7vn55mg6cr1zrwx01jk807a9ynxwlq7gqpdv3s81x270";
-        };
-        libName = "flow_ethos";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.35.0";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.34.2";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 32.4.0";
-          }
+      "fnv" = rec {
+        crateName = "fnv";
+        version = "1.0.7";
+        edition = "2015";
+        sha256 = "1hc2mcqha06aibcaza94vbi81j6pr9a1bbxrxjfhc91zin8yr7iz";
+        libPath = "lib.rs";
+        authors = [
+          "Alex Crichton <alex@alexcrichton.com>"
         ];
         features = {
-          "datom" = [ "dep:protos" ];
+          "default" = [ "std" ];
         };
-        resolvedDefaultFeatures = [ "datom" ];
-      };
-      "flow-ethos 0.62.0" = rec {
-        crateName = "flow-ethos";
-        version = "0.62.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/flow";
-          rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd";
-          sha256 = "1mxi0a8i7qnr2zkzmxhih33fz0225gihndy7n2dnhyrmggyd9w9v";
-        };
-        libName = "flow_ethos";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "protos";
-            packageId = "protos 0.37.0";
-            optional = true;
-            features = [ "rkyv" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 36.0.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:protos" ];
-        };
-        resolvedDefaultFeatures = [ "datom" ];
+        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "futures-core" = rec {
         crateName = "futures-core";
@@ -1647,7 +1353,7 @@ rec {
           "rustc-std-workspace-core" = [ "dep:rustc-std-workspace-core" ];
           "use_std" = [ "std" ];
         };
-        resolvedDefaultFeatures = [ "default" "extra_traits" "std" ];
+        resolvedDefaultFeatures = [ "std" ];
       };
       "linux-raw-sys" = rec {
         crateName = "linux-raw-sys";
@@ -1663,7 +1369,7 @@ rec {
           "default" = [ "std" "general" "errno" ];
           "rustc-dep-of-std" = [ "core" "no_std" ];
         };
-        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" ];
+        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "if_ether" "ioctl" "net" "netlink" "no_std" "prctl" "xdp" ];
       };
       "log" = rec {
         crateName = "log";
@@ -1709,45 +1415,24 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "std" ];
       };
-      "memoffset" = rec {
-        crateName = "memoffset";
-        version = "0.9.1";
-        edition = "2015";
-        sha256 = "12i17wh9a9plx869g7j4whf62xw68k5zd4k0k5nh6ys5mszid028";
-        authors = [
-          "Gilad Naaman <gilad.naaman@gmail.com>"
-        ];
-        buildDependencies = [
-          {
-            name = "autocfg";
-            packageId = "autocfg";
-          }
-        ];
-        features = {
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
       "meta-signal-energy-nexus" = rec {
         crateName = "meta-signal-energy-nexus";
-        version = "0.12.0";
+        version = "0.13.0";
         edition = "2021";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/meta-signal-energy-nexus";
-          rev = "04366d75d7e82fabacda39e613adf16b8ee85164";
-          sha256 = "03jnm8lka2rw6yi3w2781i4w5238hymi162lyhmg078666mkgv6m";
-        };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_energy_nexus";
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
+            packageId = "datom-codec";
             optional = true;
+            features = [ "rkyv" ];
           }
           {
             name = "protos";
-            packageId = "protos 0.37.0";
+            packageId = "protos";
             optional = true;
+            features = [ "rkyv" ];
           }
           {
             name = "rkyv";
@@ -1763,17 +1448,10 @@ rec {
           {
             name = "signal-energy-nexus";
             packageId = "signal-energy-nexus";
-            usesDefaultFeatures = false;
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 36.0.0";
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal-energy-nexus/datom" ];
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "signal-energy-nexus/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
@@ -1858,58 +1536,71 @@ rec {
         ];
 
       };
-      "nix" = rec {
-        crateName = "nix";
-        version = "0.30.1";
-        edition = "2021";
-        sha256 = "1dixahq9hk191g0c2ydc0h1ppxj0xw536y6rl63vlnp06lx3ylkl";
-        authors = [
-          "The nix-rust Project Developers"
-        ];
+      "nexus" = rec {
+        crateName = "nexus";
+        version = "0.21.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/nexus";
+          rev = "ee666a19cf9897391101625e2974cb51cc4938f5";
+          sha256 = "1nihvwna006v0n5camrz6pfw21lqhjmjn53hxg9k9kbsybdr7v89";
+        };
         dependencies = [
           {
-            name = "bitflags";
-            packageId = "bitflags";
-          }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-            features = [ "extra_traits" ];
-          }
-          {
-            name = "memoffset";
-            packageId = "memoffset";
+            name = "datom-codec";
+            packageId = "datom-codec";
             optional = true;
+          }
+          {
+            name = "futures-util";
+            packageId = "futures-util";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "protos";
+            packageId = "protos";
+            optional = true;
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            usesDefaultFeatures = false;
+            features = [ "sync" ];
           }
         ];
         buildDependencies = [
           {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
+            name = "ethos-zero";
+            packageId = "ethos-zero";
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            usesDefaultFeatures = false;
+            features = [ "sync" "rt" "macros" ];
           }
         ];
         features = {
-          "aio" = [ "pin-utils" ];
-          "dir" = [ "fs" ];
-          "event" = [ "poll" ];
-          "memoffset" = [ "dep:memoffset" ];
-          "mount" = [ "uio" ];
-          "mqueue" = [ "fs" ];
-          "net" = [ "socket" ];
-          "pin-utils" = [ "dep:pin-utils" ];
-          "ptrace" = [ "process" ];
-          "sched" = [ "process" ];
-          "signal" = [ "process" ];
-          "socket" = [ "memoffset" ];
-          "ucontext" = [ "signal" ];
-          "user" = [ "feature" ];
-          "zerocopy" = [ "fs" "uio" ];
+          "datom" = [ "dep:datom-codec" "dep:protos" ];
         };
-        resolvedDefaultFeatures = [ "default" "event" "inotify" "memoffset" "poll" "process" "signal" "socket" "time" ];
+        resolvedDefaultFeatures = [ "datom" ];
       };
       "num-conv" = rec {
         crateName = "num-conv";
@@ -2071,39 +1762,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "proc-macro" ];
       };
-      "protos 0.34.2" = rec {
+      "protos" = rec {
         crateName = "protos";
-        version = "0.34.2";
+        version = "0.38.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/protos";
-          rev = "88d3cdb6a59ac7399c81a672e2c469a85e4743cb";
-          sha256 = "00m91l33ajdlrbrrz8m1wm4v2jj943rdfk9122kha32dyzzpk4v2";
-        };
-        dependencies = [
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            optional = true;
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-        ];
-        features = {
-          "rkyv" = [ "dep:rkyv" ];
-        };
-        resolvedDefaultFeatures = [ "rkyv" ];
-      };
-      "protos 0.37.0" = rec {
-        crateName = "protos";
-        version = "0.37.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/protos";
-          rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3";
-          sha256 = "0cdzr3dnm2d98scy3ycqqaschagxfh50gdzjn7yb6wvm4nldg2y0";
+          rev = "ad0264ba8929758e43fd0be1cf2d79a893326d4a";
+          sha256 = "1m3yb9v9s8czcds7z2l2ya9rbb6y3s8wc5afchy438g8g3rc37vw";
         };
         dependencies = [
           {
@@ -2546,7 +2213,7 @@ rec {
           "thread" = [ "linux-raw-sys/prctl" ];
           "use-libc" = [ "libc_errno" "libc" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "fs" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "event" "fs" "net" "process" "std" "time" ];
       };
       "rustls" = rec {
         crateName = "rustls";
@@ -2841,19 +2508,19 @@ rec {
       };
       "signal" = rec {
         crateName = "signal";
-        version = "13.0.0";
+        version = "20.0.0";
         edition = "2024";
         links = "signal";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal";
-          rev = "5864ab82392be20e01708a01c92c2e3638c49461";
-          sha256 = "0l62da43mmlclav0r9kwhbiy3kxxz1qx2hy3wn88v409s6381h8g";
+          rev = "96e32521f36ea84992d21f12369a21605502f339";
+          sha256 = "0ri3b87qdwk9jy637i58dbka4dprkshphsa3p0byh3r6ywa4rb69";
         };
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
+            packageId = "datom-codec";
             optional = true;
           }
           {
@@ -2863,7 +2530,7 @@ rec {
           }
           {
             name = "protos";
-            packageId = "protos 0.37.0";
+            packageId = "protos";
             optional = true;
           }
           {
@@ -2877,38 +2544,85 @@ rec {
             packageId = "thiserror";
           }
         ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 36.0.0";
-          }
-        ];
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "signal-energy-nexus" = rec {
-        crateName = "signal-energy-nexus";
-        version = "0.12.0";
-        edition = "2021";
+      "signal-curriculum-nexus" = rec {
+        crateName = "signal-curriculum-nexus";
+        version = "0.22.0";
+        edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/signal-energy-nexus";
-          rev = "ffdee71069395d8fd00577e5a7caa23b4516f67e";
-          sha256 = "15h5lr6dans3wm7xyph0jfmnf74y47pdfhq8s59jlh8z8j2d8f9g";
+          url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
+          rev = "9b08fb6c0f2539988a5cd83507d1cbc8a1c5d506";
+          sha256 = "1lqk7gqkgmxxb73xv9yx00g49sl0n2yn3xxy61lk5ysrs0brh8vy";
         };
+        libName = "signal_curriculum_nexus";
+        dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec";
+            optional = true;
+            features = [ "rkyv" ];
+          }
+          {
+            name = "nexus";
+            packageId = "nexus";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "protos";
+            packageId = "protos";
+            optional = true;
+            features = [ "rkyv" ];
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+          }
+          {
+            name = "translator-contract";
+            packageId = "translator-contract 0.9.0";
+            usesDefaultFeatures = false;
+          }
+        ];
+        buildDependencies = [
+          {
+            name = "ethos-zero";
+            packageId = "ethos-zero";
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "nexus/datom" "translator-contract/datom" ];
+          "translating" = [ "dep:shared-translator" ];
+        };
+        resolvedDefaultFeatures = [ "datom" "default" ];
+      };
+      "signal-energy-nexus" = rec {
+        crateName = "signal-energy-nexus";
+        version = "0.13.0";
+        edition = "2021";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_energy_nexus";
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
-            optional = true;
+            packageId = "datom-codec";
+            features = [ "rkyv" ];
           }
           {
             name = "protos";
-            packageId = "protos 0.37.0";
+            packageId = "protos";
             optional = true;
+            features = [ "rkyv" ];
           }
           {
             name = "rkyv";
@@ -2923,87 +2637,45 @@ rec {
           }
           {
             name = "signal-flow";
-            packageId = "signal-flow 0.93.0";
-            usesDefaultFeatures = false;
+            packageId = "signal-flow";
           }
         ];
-        buildDependencies = [
+        devDependencies = [
           {
-            name = "ethos-zero";
-            packageId = "ethos-zero 36.0.0";
+            name = "translator";
+            packageId = "translator";
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal-flow/datom" ];
+          "datom" = [ "dep:protos" "signal/datom" "signal-flow/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
-      "signal-flow 0.91.0" = rec {
+      "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "0.91.0";
+        version = "1.6.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/flow";
-          rev = "2219e1b8f6c96c0a9113b41210115a96e4526b92";
-          sha256 = "1m5smkdm7vn55mg6cr1zrwx01jk807a9ynxwlq7gqpdv3s81x270";
-        };
-        libName = "signal_flow";
-        dependencies = [
-          {
-            name = "flow-ethos";
-            packageId = "flow-ethos 0.60.0";
-            usesDefaultFeatures = false;
-            features = [ "datom" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 32.4.0";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
-        };
-      };
-      "signal-flow 0.93.0" = rec {
-        crateName = "signal-flow";
-        version = "0.93.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/flow";
-          rev = "58d9a7aef57b064bfa62de4a36730e0ea57de3dd";
-          sha256 = "1mxi0a8i7qnr2zkzmxhih33fz0225gihndy7n2dnhyrmggyd9w9v";
+          rev = "3f00b1e76847c0168ddaea91d096271a20a74677";
+          sha256 = "10c9n8slvbkj5r1vp5zv9dlaazyvzqfbal5kyxyhswj6g1cwzwjr";
         };
         libName = "signal_flow";
         dependencies = [
           {
             name = "datom-codec";
-            packageId = "datom-codec 0.40.0";
-            optional = true;
+            packageId = "datom-codec";
             features = [ "rkyv" ];
           }
           {
-            name = "flow-ethos";
-            packageId = "flow-ethos 0.62.0";
+            name = "nexus";
+            packageId = "nexus";
             usesDefaultFeatures = false;
-            features = [ "datom" ];
           }
           {
             name = "protos";
-            packageId = "protos 0.37.0";
+            packageId = "protos";
             optional = true;
             features = [ "rkyv" ];
           }
@@ -3016,16 +2688,15 @@ rec {
           {
             name = "signal";
             packageId = "signal";
+            usesDefaultFeatures = false;
           }
-        ];
-        buildDependencies = [
           {
-            name = "ethos-zero";
-            packageId = "ethos-zero 36.0.0";
+            name = "signal-curriculum-nexus";
+            packageId = "signal-curriculum-nexus";
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "flow-ethos/datom" "signal/datom" ];
+          "datom" = [ "dep:protos" "signal/datom" "nexus/datom" "signal-curriculum-nexus/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
@@ -3384,11 +3055,6 @@ rec {
             name = "pin-project-lite";
             packageId = "pin-project-lite";
           }
-          {
-            name = "tokio-macros";
-            packageId = "tokio-macros";
-            optional = true;
-          }
         ];
         features = {
           "bytes" = [ "dep:bytes" ];
@@ -3411,34 +3077,134 @@ rec {
           "tracing" = [ "dep:tracing" ];
           "windows-sys" = [ "dep:windows-sys" ];
         };
-        resolvedDefaultFeatures = [ "macros" "rt" "sync" "test-util" "time" "tokio-macros" ];
+        resolvedDefaultFeatures = [ "sync" ];
       };
-      "tokio-macros" = rec {
-        crateName = "tokio-macros";
-        version = "2.7.2";
-        edition = "2021";
-        sha256 = "03kvy2r5gr4zccm4vdx8vvv3q69kbjc1b006rs11aibz74m3lxvq";
-        procMacro = true;
-        libName = "tokio_macros";
-        authors = [
-          "Tokio Contributors <team@tokio.rs>"
-        ];
+      "translator" = rec {
+        crateName = "translator";
+        version = "0.1.1";
+        edition = "2024";
+        crateBin = [];
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/translator";
+          rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722";
+          sha256 = "06srk52lnjy4jvwm0b55cxdqnm5h9q2ldcs3z41dwpk19y8qizy2";
+        };
         dependencies = [
           {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
+            name = "datom-codec";
+            packageId = "datom-codec";
           }
           {
-            name = "quote";
-            packageId = "quote";
+            name = "nexus";
+            packageId = "nexus";
+            usesDefaultFeatures = false;
           }
           {
-            name = "syn";
-            packageId = "syn 3.0.9";
-            features = [ "full" ];
+            name = "protos";
+            packageId = "protos";
+          }
+          {
+            name = "rustix";
+            packageId = "rustix";
+            features = [ "event" "fs" "net" "process" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "translator-contract";
+            packageId = "translator-contract 0.1.1";
+            features = [ "datom" ];
           }
         ];
 
+      };
+      "translator-contract 0.1.1" = rec {
+        crateName = "translator-contract";
+        version = "0.1.1";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/translator";
+          rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722";
+          sha256 = "06srk52lnjy4jvwm0b55cxdqnm5h9q2ldcs3z41dwpk19y8qizy2";
+        };
+        libName = "translator_contract";
+        dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec";
+            optional = true;
+          }
+          {
+            name = "nexus";
+            packageId = "nexus";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "nexus/datom" "signal/datom" ];
+        };
+        resolvedDefaultFeatures = [ "datom" ];
+      };
+      "translator-contract 0.9.0" = rec {
+        crateName = "translator-contract";
+        version = "0.9.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/translator";
+          rev = "b12f2e732ad79e92bcd8b08c7f794869d2b6557d";
+          sha256 = "108nmih9z1vly7n11mqnqz907a28084zayxypgpzncc463gp0b8b";
+        };
+        libName = "translator_contract";
+        dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec";
+            optional = true;
+          }
+          {
+            name = "nexus";
+            packageId = "nexus";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "protos";
+            packageId = "protos";
+            optional = true;
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "dep:protos" ];
+          "process" = [ "dep:nix" "dep:rustix" ];
+        };
+        resolvedDefaultFeatures = [ "datom" ];
       };
       "unicode-ident" = rec {
         crateName = "unicode-ident";

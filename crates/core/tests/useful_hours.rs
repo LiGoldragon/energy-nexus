@@ -3,19 +3,25 @@
 //! fixed at UTC-6 (America/Mexico_City, which keeps no daylight saving since
 //! 2022), where 13 November 2026 16:50 is 1794610200.
 
+use datom_codec::{Decimal, Decimating};
 use energy_nexus_core::{Configuring, Memory, OwnerZone, Pacing, UsefulTime};
 use jiff::tz::TimeZone;
 use meta_signal_energy_nexus::Set;
 use signal_energy_nexus::{
-    Allowed, At, Baseline, Decimating, Duration, Expected, FiniteDecimal, Hour, Hours, HoursLeft,
-    Instant, Minutes, Name, Override, Pace, PerUsefulHour, Percent, Provider, Reading, Resets,
-    Since, Span, SpendBy_Data, Standing, Target, To, Until, Used, UsefulLeft, Usefulness, Weekday,
-    Window,
+    Allowed, At, Baseline, Duration, Expected, Hour, Hours, HoursLeft, Instant, Minutes, Name,
+    Override, Pace, PerUsefulHour, Percent, Provider, Reading, Resets, Since, Span, SpendBy_Data,
+    Standing, Target, To, Until, Used, UsefulLeft, Usefulness, Weekday, Window,
 };
+use translator::Worded;
 
 /// The instant every setting below is configured at: his reading, 13
 /// November 2026 16:50 in his zone.
 const NOW: Instant = Instant(1794610200);
+
+/// The memory a place begins with.
+fn begun() -> Memory {
+    Memory::read(include_str!("../matrix.datom")).expect("a memory")
+}
 
 fn zone() -> TimeZone {
     TimeZone::fixed(jiff::tz::offset(-6))
@@ -64,11 +70,11 @@ fn span(days: &[Weekday], from: i64, to: i64, usefulness: i64) -> Span {
 /// A memory whose targets are `Even` for both providers: the default
 /// spends a day before the reset, and these tests read the even pace.
 fn even_memory() -> Memory {
-    let mut memory = Memory::default();
+    let mut memory = begun();
     for provider in [Provider::Claude, Provider::Codex] {
         memory
             .configure(
-                Set::Target(meta_signal_energy_nexus::ProviderTarget {
+                Set::Target(signal_energy_nexus::ProviderTarget {
                     provider,
                     target: Target::Even,
                 }),
@@ -99,8 +105,8 @@ fn usefulness_at(memory: &Memory, text: &str) -> i64 {
         .0
 }
 
-fn decimal(value: f64) -> FiniteDecimal {
-    FiniteDecimal::try_from(value).unwrap()
+fn decimal(value: f64) -> Decimal {
+    Decimal::try_from(value).unwrap()
 }
 
 /// One week window of a reading: used, resetting at, read at.
@@ -429,7 +435,7 @@ fn a_spend_by_target_counts_its_useful_hours_to_so_many_hours_before_the_reset()
     let mut memory = memory;
     memory
         .configure(
-            Set::Target(meta_signal_energy_nexus::ProviderTarget {
+            Set::Target(signal_energy_nexus::ProviderTarget {
                 provider: Provider::Codex,
                 target: spend_by(72, 100),
             }),
@@ -447,7 +453,7 @@ fn a_spend_by_target_counts_its_useful_hours_to_so_many_hours_before_the_reset()
 
 #[test]
 fn the_schedule_keeps_its_rules() {
-    let mut memory = Memory::default();
+    let mut memory = begun();
     for refused in [
         Set::Span(span(&[], 8, 22, 100)),
         Set::Span(span(&EVERY_DAY, 8, 24, 100)),
@@ -466,11 +472,11 @@ fn the_schedule_keeps_its_rules() {
         }),
         baseline(101),
         Set::TimeZone(signal_energy_nexus::TimeZone("Nowhere/Atlantis".into())),
-        Set::Target(meta_signal_energy_nexus::ProviderTarget {
+        Set::Target(signal_energy_nexus::ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(72, 101),
         }),
-        Set::Target(meta_signal_energy_nexus::ProviderTarget {
+        Set::Target(signal_energy_nexus::ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(-1, 50),
         }),
@@ -480,12 +486,12 @@ fn the_schedule_keeps_its_rules() {
             "{refused:?}"
         );
     }
-    assert_eq!(memory.configuration(), Memory::default().configuration());
+    assert_eq!(memory.configuration(), begun().configuration());
 }
 
 #[test]
 fn a_span_is_one_span_whatever_order_its_days_are_named_in() {
-    let mut memory = Memory::default();
+    let mut memory = begun();
     let applied = memory
         .configure(
             Set::Span(span(
@@ -522,7 +528,7 @@ fn a_span_is_one_span_whatever_order_its_days_are_named_in() {
 fn a_target_short_of_whole_expects_its_share_by_its_hours_before_the_reset() {
     // Half the week spent 72 hours before it resets, 30% used so far.
     let mut sets = every_day_eight_to_ten();
-    sets.push(Set::Target(meta_signal_energy_nexus::ProviderTarget {
+    sets.push(Set::Target(signal_energy_nexus::ProviderTarget {
         provider: Provider::Codex,
         target: spend_by(72, 50),
     }));
@@ -532,7 +538,7 @@ fn a_target_short_of_whole_expects_its_share_by_its_hours_before_the_reset() {
     let pace = reading.pace(memory.configuration(), &zone()).remove(0);
     let whole = {
         let mut sets = every_day_eight_to_ten();
-        sets.push(Set::Target(meta_signal_energy_nexus::ProviderTarget {
+        sets.push(Set::Target(signal_energy_nexus::ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(72, 100),
         }));
@@ -573,7 +579,7 @@ fn an_override_whose_until_has_passed_goes_at_the_next_change_of_the_schedule() 
         until: Until(Instant(1794866400)),
         usefulness: Usefulness(Percent(0)),
     };
-    let mut memory = Memory::default();
+    let mut memory = begun();
     let before = Instant(1794400000);
     memory
         .configure(Set::Override(past.clone()), before)
@@ -613,10 +619,7 @@ fn the_owners_zone_is_the_configured_one_once_set() {
 #[test]
 fn the_vision_worked_examples_recomputed() {
     let memory = configured(every_day_eight_to_ten());
-    let line = |pace: &Pace| {
-        use datom_text::Text;
-        pace.text()
-    };
+    let line = |pace: &Pace| pace.word();
     let first = codex_week().pace(memory.configuration(), &zone()).remove(0);
     println!("worked example 1: {}", line(&first));
     // Codex SpendBy 2 hours before the reset, the whole window: 92 used, read
@@ -624,7 +627,7 @@ fn the_vision_worked_examples_recomputed() {
     // 1762450320, is 59.65 hours after that reset: no hours before it.)
     let spend_by_hours = |hours: i64| {
         let mut sets = every_day_eight_to_ten();
-        sets.push(Set::Target(meta_signal_energy_nexus::ProviderTarget {
+        sets.push(Set::Target(signal_energy_nexus::ProviderTarget {
             provider: Provider::Codex,
             target: spend_by(hours, 100),
         }));
@@ -644,7 +647,7 @@ fn the_vision_worked_examples_recomputed() {
     // The same reading under Even.
     let third = reading.pace(memory.configuration(), &zone()).remove(0);
     println!("worked example 3: {}", line(&third));
-    assert_eq!(line(&first), "Codex Week Even 25 35 Over 124 83.5 0.78");
+    assert_eq!(line(&first), "{ Codex Week Even 25 35 Over 124 83.5 0.78 }");
     assert_eq!(line(&second), SECOND);
     assert_eq!(line(&past), SECOND_PAST);
     assert_eq!(line(&third), THIRD);
@@ -652,39 +655,9 @@ fn the_vision_worked_examples_recomputed() {
 /// The vision's second example, `{ Codex SpendBy.1762450320 88 92 Over 48 32.0 0.25 }`,
 /// as this code reads its reading under `SpendBy.{ 2 100 }`: the target two
 /// hours before the reset.
-const SECOND: &str = "Codex Week SpendBy.{ 2 100 } 95 92 Under 5 5.1 1.57";
+const SECOND: &str = "{ Codex Week SpendBy.{ 2 100 } 95 92 Under 5 5.1 1.57 }";
 /// The same reading under `SpendBy.{ 24 100 }`: past its target.
-const SECOND_PAST: &str = "Codex Week SpendBy.{ 24 100 } 100 92 Under 0 0.0 8.0";
+const SECOND_PAST: &str = "{ Codex Week SpendBy.{ 24 100 } 100 92 Under 0 0.0 8.0 }";
 /// The vision's third, `{ Codex Even 23 92 Over 120 80.0 0.1 }`: the week
 /// resets 7 hours after the reading.
-const THIRD: &str = "Codex Week Even 95 92 Under 7 5.6 1.43";
-
-/// A pace in the order its datom carries it, without the codec.
-mod datom_text {
-    use signal_energy_nexus::{Decimating, Pace, Target};
-    pub trait Text {
-        fn text(&self) -> String;
-    }
-    impl Text for Pace {
-        fn text(&self) -> String {
-            let target = match &self.target {
-                Target::Even => "Even".to_string(),
-                Target::SpendBy(spend) => {
-                    format!("SpendBy.{{ {} {} }}", spend.hours.0, spend.percent.0)
-                }
-            };
-            format!(
-                "{:?} {:?} {} {} {} {:?} {} {:?} {:?}",
-                self.provider,
-                self.name,
-                target,
-                self.expected.0 .0,
-                self.used.0 .0,
-                self.standing,
-                self.hours_left.0 .0,
-                self.useful_left.0.float(),
-                self.per_useful_hour.0.float()
-            )
-        }
-    }
-}
+const THIRD: &str = "{ Codex Week Even 95 92 Under 7 5.6 1.43 }";

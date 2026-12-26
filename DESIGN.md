@@ -1,9 +1,8 @@
 # Design assumptions
 
-- `Percent` in Meta is the same library type imported by the ordinary contract; its missing source import is compiler bookkeeping only.
 - Explicit `Redeem.Codex` is evidence of waiting work for the provider-denied branch of the rule.
 - A subscription receives `Subscribed` immediately and `Changed` whenever the level moves; readings that keep the same level remain available through `Read` rather than producing the declared `Changed` reaction.
-- Provider parsing and every provider/API/Flow word live in `energy-nexus-translator`. The daemon dependency closure has neither Datom nor `serde_json`.
+- What is said to a provider and to Flow, and how it is read, is in `energy-nexus-emission` under `emit`, which only the translator takes. The daemon speaks signal alone.
 - Pace stays per window (`Read.{ Reading Vector<Pace> }`), each window's pace counted in useful hours, with its `Name` (Fable's ruling 6).
 - The owner's zone is `Configure.TimeZone`, the system's until one is set (ruling 3); a configured name is resolved in jiff's bundled zone database, so it resolves alike on every host and in every build.
 - An overlap the vision leaves open is settled by specificity and then by order: two spans naming as many days and as many hours, the later configured; two overrides, the shorter, then the later configured.
