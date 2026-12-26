@@ -265,8 +265,9 @@ impl Pacing for Reading {
 
 /// When a reading says its provider's next window resets.
 pub trait Resetting {
-    /// The soonest window reset after the reading was taken; none when no
-    /// window names a later one.
+    /// The soonest window reset no earlier than the reading, which is read
+    /// again where it was taken within the reset's own second; none when no
+    /// window names one.
     fn next_reset(&self) -> Option<Instant>;
     /// Whether a window the reading holds has reset by `now`: what it says of
     /// that window is over.
@@ -277,7 +278,7 @@ impl Resetting for Reading {
         let resets = self.window_vector.iter();
         resets
             .filter_map(|window| window.resets.0)
-            .filter(|resets| resets.0 > self.at.0 .0)
+            .filter(|resets| resets.0 >= self.at.0 .0)
             .min_by_key(|resets| resets.0)
     }
     fn has_reset(&self, now: i64) -> bool {
@@ -644,12 +645,10 @@ mod tests {
         });
         assert_eq!(value.next_reset(), Some(Instant(150)));
         value.at = At(Instant(150));
-        assert_eq!(
-            value.next_reset(),
-            Some(Instant(200)),
-            "a reset at the reading is past"
-        );
-        value.at = At(Instant(200));
+        assert_eq!(value.next_reset(), Some(Instant(150)), "within its second");
+        value.at = At(Instant(151));
+        assert_eq!(value.next_reset(), Some(Instant(200)));
+        value.at = At(Instant(201));
         assert_eq!(value.next_reset(), None);
     }
     #[test]

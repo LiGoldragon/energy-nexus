@@ -1,5 +1,11 @@
 # Upgrades
 
+## 0.10.2 — A reading within the reset's own second is read once more
+
+Contracts and Memory are those of 0.10.0. A provider may tell its old window
+for a moment after the reset: a reading taken in that second keeps the alarm
+of the second after it.
+
 ## 0.10.1 — What the audit found, where the mend is no larger
 
 Contracts and Memory are those of 0.10.0.
