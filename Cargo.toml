@@ -5,7 +5,6 @@ members = [
     "crates/wire",
     "crates/daemon",
     "crates/translator",
-    "crates/test-fixtures",
 ]
 resolver = "2"
 
@@ -14,8 +13,8 @@ edition = "2021"
 rust-version = "1.89"
 
 [workspace.dependencies]
-signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84", default-features = false }
-meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "2e1f002f262e406f905cebc9b35042f989dd0a1d", default-features = false }
+signal-energy-nexus = { git = "https://github.com/LiGoldragon/signal-energy-nexus", rev = "ffdee71069395d8fd00577e5a7caa23b4516f67e", default-features = false }
+meta-signal-energy-nexus = { git = "https://github.com/LiGoldragon/meta-signal-energy-nexus", rev = "04366d75d7e82fabacda39e613adf16b8ee85164", default-features = false }
 # Energy's public contracts and Memory keep their existing Flow value types.
 # Only the translator and its Flow peers use the contract served on Ouranos.
 running-flow = { package = "signal-flow", git = "https://github.com/LiGoldragon/flow", rev = "2219e1b8f6c96c0a9113b41210115a96e4526b92", default-features = false }

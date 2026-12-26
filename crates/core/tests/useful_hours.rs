@@ -107,14 +107,14 @@ fn decimal(value: f64) -> FiniteDecimal {
 fn week(provider: Provider, used: i64, resets: i64, at: i64) -> Reading {
     Reading {
         provider,
-        allowed: Allowed(true),
+        allowed: Allowed(Some(true)),
         window_vector: vec![Window {
             name: Name::Week,
             used: Used(Percent(used)),
-            resets: Resets(Instant(resets)),
+            resets: Resets(Some(Instant(resets))),
             duration: Duration(Minutes(10080)),
         }],
-        reset_vector: Vec::new(),
+        reset_vector_option: None,
         at: At(Instant(at)),
     }
 }

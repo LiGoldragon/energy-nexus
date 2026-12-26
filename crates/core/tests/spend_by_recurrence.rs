@@ -41,17 +41,17 @@ fn codex_target(target: Target) -> Memory {
 fn reading(windows: &[(Name, i64, i64)], used: i64, at: i64) -> Reading {
     Reading {
         provider: Provider::Codex,
-        allowed: Allowed(true),
+        allowed: Allowed(Some(true)),
         window_vector: windows
             .iter()
             .map(|(name, resets, minutes)| Window {
                 name: name.clone(),
                 used: Used(Percent(used)),
-                resets: Resets(Instant(*resets)),
+                resets: Resets(Some(Instant(*resets))),
                 duration: Duration(Minutes(*minutes)),
             })
             .collect(),
-        reset_vector: Vec::new(),
+        reset_vector_option: None,
         at: At(Instant(at)),
     }
 }

@@ -1,6 +1,6 @@
 //! The translator at a place shared with other Nexuses: it finds the place's
-//! directories, makes only its own sockets in them, announces readiness
-//! once they listen, and removes only those sockets when it is stopped.
+//! directories, makes only its own sockets in them, and announces readiness
+//! once they listen.
 //! The waits for READY=1, the readiness failure line, the emission reply,
 //! and the child's exit are bounded by EVENT_WAIT.
 use energy_nexus_wire::{Place, PlaceName, SocketPathing};
@@ -72,18 +72,6 @@ impl SharedPlace {
             self.place.emission(),
         ]
     }
-    /// Files of other processes and Nexuses at the same place.
-    fn others(&self) -> Vec<std::path::PathBuf> {
-        let others = vec![
-            self.place.public(),
-            self.place.runtime.join("flow.sock"),
-            self.place.state.join("flow.sema"),
-        ];
-        for other in &others {
-            std::fs::write(other, "another's").unwrap();
-        }
-        others
-    }
     fn command(place: &Place) -> Command {
         let mut command = Command::new(TRANSLATOR);
         command
@@ -130,7 +118,13 @@ fn a_translator_announces_readiness_once_its_sockets_listen() {
         UnixStream::connect(&socket)
             .unwrap_or_else(|error| panic!("{} listens at readiness: {error}", socket.display()));
     }
-    assert!(running.stop().success());
+    running.stop();
+    // Its sockets are left, and the next one replaces them.
+    let running = shared.start();
+    for socket in shared.own() {
+        UnixStream::connect(&socket).unwrap();
+    }
+    running.stop();
 }
 
 #[test]
@@ -151,7 +145,7 @@ fn a_missing_notify_socket_is_reported_in_the_translators_journal() {
 
     let mut report = String::new();
     let received = BufReader::new(&errors).read_line(&mut report);
-    assert!(running.stop().success());
+    running.stop();
     received.expect("read the translator's readiness failure");
     assert!(
         report.starts_with("energy-translator: readiness not announced: "),
@@ -161,12 +155,10 @@ fn a_missing_notify_socket_is_reported_in_the_translators_journal() {
 
 #[test]
 fn a_failed_claude_reading_is_reported_in_the_translators_journal() {
-    use energy_nexus_emission::{
-        Cause, ClaudeUsage, Emission, Failure, Input, Observation, Outcome, Output,
-    };
+    use energy_nexus_emission::{ClaudeUsage, Emission, Input, Observation, Outcome, Output};
     use energy_nexus_wire::Framing;
     use signal::{ByteViewable, Restorable, Signal, Signalizable};
-    use signal_energy_nexus::ClaudeCredentials;
+    use signal_energy_nexus::{Cause, ClaudeCredentials};
     use std::io::Read;
 
     let shared = SharedPlace::declared();
@@ -186,15 +178,14 @@ fn a_failed_claude_reading_is_reported_in_the_translators_journal() {
         socket.write_frame(request.bytes())?;
         socket.read_frame()
     })();
-    assert!(running.stop().success());
+    running.stop();
 
     let reply = Signal::<Output>::from(reply.unwrap()).restore().unwrap();
-    assert_eq!(
+    assert!(matches!(
         reply,
-        Output::Emitted(Outcome::ClaudeUsageObserved(Observation::Down(
-            Failure::of(Cause::CredentialsUnreadable)
-        )))
-    );
+        Output::Emitted(Outcome::ClaudeUsageObserved(Observation::Down(failure)))
+            if matches!(failure.cause, Cause::CredentialsUnreadable(_))
+    ));
     let mut report = String::new();
     errors.unwrap().read_to_string(&mut report).unwrap();
     assert_eq!(report.lines().count(), 1, "{report:?}");
@@ -203,79 +194,6 @@ fn a_failed_claude_reading_is_reported_in_the_translators_journal() {
             && report.contains("CredentialsUnreadable"),
         "{report:?}"
     );
-}
-
-#[test]
-fn socket_cleanup_reports_use_the_translators_journal_prefix() {
-    use std::io::Read;
-    use std::os::unix::fs::PermissionsExt;
-
-    let shared = SharedPlace::declared();
-    let directory = &shared.place.runtime;
-    let original = std::fs::metadata(directory).unwrap().permissions();
-    std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o300)).unwrap();
-    if std::fs::read_dir(directory).is_ok() {
-        // A privileged runner can list the directory despite its mode.
-        std::fs::set_permissions(directory, original).unwrap();
-        return;
-    }
-    let (running, errors) = shared.launch(Stdio::piped());
-    std::fs::set_permissions(directory, original).unwrap();
-    assert!(running.stop().success());
-    let mut journal = String::new();
-    errors.unwrap().read_to_string(&mut journal).unwrap();
-    let lines: Vec<_> = journal.lines().collect();
-    assert_eq!(lines.len(), shared.own().len(), "{journal}");
-    assert!(
-        lines.iter().all(
-            |line| line.starts_with("energy-translator: socket stage cleanup at ")
-                && line.contains(directory.to_str().unwrap())
-        ),
-        "{journal}"
-    );
-}
-
-#[test]
-fn a_translator_discards_its_abandoned_socket_stages() {
-    use std::os::unix::net::UnixListener;
-
-    let shared = SharedPlace::declared();
-    let mut exited = Command::new("sh").args(["-c", "exit 0"]).spawn().unwrap();
-    let dead_pid = exited.id();
-    assert!(exited.wait().unwrap().success());
-    let stages = [
-        "energy-translator.sock",
-        "energy-meta-translator.sock",
-        "energy-emission.sock",
-    ]
-    .map(|name| shared.place.runtime.join(format!(".{name}.{dead_pid}")));
-    for stage in &stages {
-        drop(UnixListener::bind(stage).unwrap());
-    }
-    let daemon_stage = shared
-        .place
-        .runtime
-        .join(format!(".energy.sock.{dead_pid}"));
-    drop(UnixListener::bind(&daemon_stage).unwrap());
-
-    let running = shared.start();
-    assert!(stages.iter().all(|stage| !stage.exists()));
-    assert!(daemon_stage.exists());
-    assert!(running.stop().success());
-}
-
-#[test]
-fn a_stopped_translator_removes_its_own_sockets_and_nothing_else() {
-    let shared = SharedPlace::declared();
-    let others = shared.others();
-    let running = shared.start();
-    assert!(shared.own().iter().all(|socket| socket.exists()));
-    let status = running.stop();
-    println!("translator stopped by SIGTERM: {status}");
-    assert!(status.success());
-    assert!(shared.own().iter().all(|socket| !socket.exists()));
-    assert!(others.iter().all(|other| other.exists()));
-    assert!(shared.place.runtime.is_dir() && shared.place.state.is_dir());
 }
 
 #[test]
@@ -296,20 +214,30 @@ fn a_translator_whose_place_is_absent_does_not_start_or_make_it() {
 }
 
 #[test]
-fn the_translator_does_not_open_its_retired_memory() {
-    use energy_nexus_wire::MemoryPathing;
+fn a_configured_wait_is_taken_at_start_and_a_bad_one_keeps_the_translator_from_starting() {
     let shared = SharedPlace::declared();
-    let path = shared.place.translator_memory();
-    let contents = b"a file that is not an archive";
-    std::fs::write(&path, contents).unwrap();
-    let running = shared.start();
-    assert_eq!(std::fs::read(&path).unwrap(), contents);
-    assert!(running.stop().success());
-}
-
-#[test]
-fn a_configured_greeting_wait_is_taken_at_start_and_a_bad_one_keeps_the_translator_from_starting() {
-    let shared = SharedPlace::declared();
+    // Zero and anything that is not whole seconds are refused before any
+    // socket is placed.
+    for refused in ["0", "1.5", "soon"] {
+        let output = SharedPlace::command(&shared.place)
+            .arg(refused)
+            .stderr(Stdio::piped())
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{refused:?} is refused");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("the wait is a number of seconds"),
+            "{refused:?}: {stderr}"
+        );
+        for socket in shared.own() {
+            assert!(
+                !socket.exists(),
+                "{refused:?}: {} was placed",
+                socket.display()
+            );
+        }
+    }
     // Whole seconds as the optional fourth argument: the translator starts.
     let notify_directory = tempfile::tempdir().unwrap();
     let notify_path = notify_directory.path().join("notify.sock");
@@ -326,24 +254,5 @@ fn a_configured_greeting_wait_is_taken_at_start_and_a_bad_one_keeps_the_translat
         .recv(&mut message)
         .expect("readiness with a configured wait");
     assert_eq!(&message[..length], b"READY=1");
-    assert!(running.stop().success());
-    // Zero and anything that is not whole seconds are refused before any
-    // socket is placed.
-    for refused in ["0", "1.5", "soon"] {
-        let output = SharedPlace::command(&shared.place)
-            .arg(refused)
-            .stderr(Stdio::piped())
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{refused:?} is refused");
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains("greeting wait"), "{refused:?}: {stderr}");
-        for socket in shared.own() {
-            assert!(
-                !socket.exists(),
-                "{refused:?}: {} was placed",
-                socket.display()
-            );
-        }
-    }
+    running.stop();
 }

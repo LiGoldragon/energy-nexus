@@ -10,19 +10,18 @@
 //!   once when it fires. A newer reading replaces the alarm. The alarm is on
 //!   the wall clock, absolute, so a suspend or a clock step does not make it
 //!   late: it fires at the instant, or at once on waking when that has passed.
-//! - A question: `Read.Provider` is answered from memory, unless the latest
-//!   reading is older than the last turn end on the provider (or there is
-//!   none), when it is read first.
+//! - A question: `Read.Provider` is answered from memory, unless there is no
+//!   reading, or it is older than the last turn end or redeem on the provider,
+//!   or a window it holds has reset: then the provider is read first.
 //!
-//! A read that fails answers with the reading held, and the schedule takes
-//! only a reading newer than the one it knows: the held one moves nothing, so
-//! a failed read sets no alarm and starts no read of its own.
+//! A read that fails answers with the reading held and its failure: it sets no
+//! alarm and starts no read of its own.
 //!
 //! When nothing happens, nothing is read.
 use crate::JOURNAL;
 use energy_nexus_core::Resetting;
 use energy_nexus_emission::TurnEnd;
-use signal_energy_nexus::{Output, Provider, Reading, Refused};
+use signal_energy_nexus::{Output, Provider, Reading};
 use std::future::Future;
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -35,6 +34,8 @@ pub enum Event {
     TurnEndsObserved(Vec<TurnEnd>),
     /// A turn ended.
     TurnEnded(TurnEnd),
+    /// A redeem on the provider was asked: what its reading says may be over.
+    Redeemed(Provider),
     /// A question about a provider, answered on the sender.
     Question(Provider, oneshot::Sender<Output>),
     /// A read the schedule started has ended.
@@ -148,29 +149,25 @@ impl Clock for WallClock {
 /// One provider's place in the schedule.
 #[derive(Debug, Default)]
 struct Track {
-    /// When the latest reading was taken.
-    read_at: Option<i64>,
-    /// The last turn end on the provider.
-    turn_ended_at: Option<i64>,
+    /// The latest reading.
+    latest: Option<Reading>,
+    /// The last turn end or redeem on the provider.
+    used_at: Option<i64>,
     in_flight: bool,
     /// A read is owed once the one in flight ends.
     again: bool,
     /// Questions waiting on the read in flight.
     waiting: Vec<oneshot::Sender<Output>>,
-    /// The moment the next window resets, from the latest reading: the
-    /// instant the provider's alarm is set at.
-    resets_at: Option<i64>,
 }
 impl Track {
-    /// The latest reading is not known to be newer than the last turn end.
-    /// Readings and turn ends are stamped in whole seconds, so a reading in
-    /// the same second as a turn end may predate it, and is read again.
-    fn stale(&self) -> bool {
-        match (self.read_at, self.turn_ended_at) {
-            (None, _) => true,
-            (Some(_), None) => false,
-            (Some(read), Some(ended)) => read <= ended,
-        }
+    /// The latest reading is not known to be newer than the last turn end or
+    /// redeem, or a window it holds has reset by `now`. Readings and turn ends
+    /// are stamped in whole seconds, so a reading in the same second as a turn
+    /// end may predate it, and is read again.
+    fn stale(&self, now: i64) -> bool {
+        self.latest.as_ref().is_none_or(|reading| {
+            reading.has_reset(now) || self.used_at.is_some_and(|used| reading.at.0 .0 <= used)
+        })
     }
 }
 
@@ -218,46 +215,39 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
             self.on(event);
         }
     }
-    /// A reading is the provider's latest: its time, and its next window
-    /// reset as the provider's alarm.
-    /// Only a reading newer than the one known is: the reading a failed read
-    /// answers with is the one already held, and moves nothing.
+    /// A reading is the provider's latest, and its next window reset the
+    /// provider's alarm.
     fn reading(&mut self, reading: &Reading) {
         let resets = reading.next_reset().map(|instant| instant.0);
-        let track = self.track(&reading.provider);
-        if track.read_at.is_some_and(|known| reading.at.0 .0 <= known) {
-            return;
-        }
-        track.read_at = Some(reading.at.0 .0);
-        self.resets(&reading.provider, resets);
+        self.clock.alarm(&reading.provider, resets, &self.events);
+        self.track(&reading.provider).latest = Some(reading.clone());
     }
-    fn resets(&mut self, provider: &Provider, at: Option<i64>) {
-        self.track(provider).resets_at = at;
-        self.clock.alarm(provider, at, &self.events);
+    /// The provider was used at `at`: a reading no newer is over.
+    fn used(&mut self, provider: &Provider, at: i64) {
+        let track = self.track(provider);
+        track.used_at = track.used_at.max(Some(at));
     }
     fn on(&mut self, event: Event) {
+        let now = self.clock.unix_now();
         match event {
             Event::TurnEndsObserved(ends) => {
                 for end in ends {
-                    let track = self.track(&end.provider);
-                    track.turn_ended_at = track.turn_ended_at.max(Some(end.at.0 .0));
-                    if track.stale() {
+                    self.used(&end.provider, end.at.0 .0);
+                    if self.track(&end.provider).stale(now) {
                         self.want(end.provider);
                     }
                 }
             }
             Event::TurnEnded(end) => {
-                let track = self.track(&end.provider);
-                track.turn_ended_at = track.turn_ended_at.max(Some(end.at.0 .0));
+                self.used(&end.provider, end.at.0 .0);
                 self.want(end.provider);
             }
+            Event::Redeemed(provider) => self.used(&provider, now),
             Event::Question(provider, answer) => {
                 let track = self.track(&provider);
                 if track.in_flight {
-                    // Answered by the read in flight, or by the follow-up a
-                    // later turn end owes.
                     track.waiting.push(answer);
-                } else if track.stale() {
+                } else if track.stale(now) {
                     track.waiting.push(answer);
                     self.start(provider);
                 } else {
@@ -268,32 +258,27 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
                 }
             }
             Event::Finished(provider, response) => {
-                self.track(&provider).in_flight = false;
                 if let Output::Read(read) = &response {
-                    self.reading(&read.reading);
+                    if read.failure_option.is_none() {
+                        self.reading(&read.reading);
+                    }
                 }
                 let track = self.track(&provider);
-                if track.again {
-                    track.again = false;
+                track.in_flight = false;
+                for answer in track.waiting.drain(..) {
+                    let _ = answer.send(response.clone());
+                }
+                if std::mem::take(&mut track.again) {
                     self.start(provider);
-                } else {
-                    for answer in track.waiting.drain(..) {
-                        let _ = answer.send(response.clone());
-                    }
                 }
             }
             Event::WindowReset(provider) => {
-                let now = self.clock.unix_now();
-                if self.track(&provider).resets_at.is_some_and(|at| at <= now) {
-                    self.reset(provider);
+                let latest = &self.track(&provider).latest;
+                if latest.as_ref().is_some_and(|held| held.has_reset(now)) {
+                    self.want(provider);
                 }
             }
         }
-    }
-    /// The provider's window reset: its alarm is spent, and it is read.
-    fn reset(&mut self, provider: Provider) {
-        self.resets(&provider, None);
-        self.want(provider);
     }
     /// A read is wanted: started now, or owed once the one in flight ends.
     fn want(&mut self, provider: Provider) {
@@ -319,21 +304,17 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
 /// the schedule gives it.
 pub fn ask(events: &mpsc::UnboundedSender<Event>, provider: Provider) -> Output {
     let (answer, answered) = oneshot::channel();
-    if events
-        .send(Event::Question(provider.clone(), answer))
-        .is_err()
-    {
-        return Output::Refused(Refused::ProviderDown(provider));
-    }
-    answered
-        .blocking_recv()
-        .unwrap_or(Output::Refused(Refused::ProviderDown(provider)))
+    let _ = events.send(Event::Question(provider, answer));
+    answered.blocking_recv().expect("the schedule answers")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use signal_energy_nexus::{Instant, Minutes, Name, Percent, Read_Data, Window};
+    use energy_nexus_emission::failed;
+    use signal_energy_nexus::{
+        Cause, Failure, Instant, Minutes, Name, Percent, Read_Data, Refused, Window,
+    };
     use std::sync::Mutex;
     use std::time::Duration;
     use tokio::sync::Semaphore;
@@ -442,14 +423,14 @@ mod tests {
     fn reading(provider: Provider, at: i64, resets: i64) -> Reading {
         Reading {
             provider,
-            allowed: signal_energy_nexus::Allowed(true),
+            allowed: signal_energy_nexus::Allowed(Some(true)),
             window_vector: vec![Window {
                 name: Name::Session,
                 used: signal_energy_nexus::Used(Percent(10)),
-                resets: signal_energy_nexus::Resets(Instant(resets)),
+                resets: signal_energy_nexus::Resets((resets > 0).then_some(Instant(resets))),
                 duration: signal_energy_nexus::Duration(Minutes(300)),
             }],
-            reset_vector: Vec::new(),
+            reset_vector_option: None,
             at: signal_energy_nexus::At(Instant(at)),
         }
     }
@@ -457,7 +438,7 @@ mod tests {
     /// A provider fake: it counts the reads it is asked for, holds each one
     /// until the test lets it finish when `held`, and answers with a reading
     /// taken at the paused clock whose window resets `next_reset` seconds
-    /// later (none when zero), or refuses when `down`.
+    /// later (none when zero), or fails when `down`.
     #[derive(Clone)]
     struct Provided {
         start: tokio::time::Instant,
@@ -465,9 +446,8 @@ mod tests {
         latest: Arc<Mutex<Vec<Reading>>>,
         gate: Option<Arc<Semaphore>>,
         next_reset: i64,
+        /// Reads fail: the reading held answers, with the failure.
         down: Arc<Mutex<bool>>,
-        /// Reads fail and answer with the reading already held.
-        holding: Arc<Mutex<bool>>,
     }
     impl Provided {
         fn new(next_reset: i64) -> Self {
@@ -478,7 +458,6 @@ mod tests {
                 gate: None,
                 next_reset,
                 down: Arc::default(),
-                holding: Arc::default(),
             }
         }
         fn held(mut self) -> Self {
@@ -500,6 +479,18 @@ mod tests {
                 .filter(|(read, _)| read == provider)
                 .count()
         }
+        fn answer(&self, provider: &Provider, failure: Option<Failure>) -> Output {
+            let latest = self.latest.lock().unwrap();
+            match latest.iter().find(|known| &known.provider == provider) {
+                Some(reading) => Output::Read(Read_Data {
+                    reading: reading.clone(),
+                    pace_vector: Vec::new(),
+                    turn_end_subscription: signal_energy_nexus::TurnEndSubscription::Held,
+                    failure_option: failure,
+                }),
+                None => Output::Refused(Refused::ProviderDown(failure.expect("a reading is held"))),
+            }
+        }
         fn remember(&self, reading: Reading) {
             let mut latest = self.latest.lock().unwrap();
             latest.retain(|known| known.provider != reading.provider);
@@ -516,10 +507,8 @@ mod tests {
                 gate.acquire().await.unwrap().forget();
             }
             if *self.down.lock().unwrap() {
-                return Output::Refused(Refused::ProviderDown(provider));
-            }
-            if *self.holding.lock().unwrap() {
-                return self.recall(provider).await;
+                let failure = failed(Cause::Unreached("away".into()));
+                return self.answer(&provider, Some(failure));
             }
             let at = self.now();
             let resets = if self.next_reset > 0 {
@@ -527,24 +516,11 @@ mod tests {
             } else {
                 0
             };
-            let reading = reading(provider, at, resets);
-            self.remember(reading.clone());
-            Output::Read(Read_Data {
-                reading,
-                pace_vector: Vec::new(),
-                turn_end_subscription: signal_energy_nexus::TurnEndSubscription::Held,
-            })
+            self.remember(reading(provider.clone(), at, resets));
+            self.answer(&provider, None)
         }
         async fn recall(&self, provider: Provider) -> Output {
-            let latest = self.latest.lock().unwrap();
-            match latest.iter().find(|known| known.provider == provider) {
-                Some(reading) => Output::Read(Read_Data {
-                    reading: reading.clone(),
-                    pace_vector: Vec::new(),
-                    turn_end_subscription: signal_energy_nexus::TurnEndSubscription::Held,
-                }),
-                None => Output::Refused(Refused::ProviderDown(provider)),
-            }
+            self.answer(&provider, None)
         }
     }
 
@@ -660,13 +636,14 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_read_answered_with_the_reading_already_held_moves_nothing() {
+    async fn a_failed_read_sets_no_alarm_and_the_next_question_reads_again() {
         // In memory: a Claude reading whose window reset an hour ago, so its
         // alarm fires at once and reads. The read fails and answers with the
         // reading held; that reading's reset is long past, and it must not set
-        // the alarm again, or the schedule would read in a loop.
+        // the alarm again, or the schedule would read in a loop. What the
+        // reading says of that window is over, so a question reads.
         let provided = Provided::new(0);
-        *provided.holding.lock().unwrap() = true;
+        *provided.down.lock().unwrap() = true;
         let events = started(
             &provided,
             vec![reading(Provider::Claude, START - 7_200, START - 3_600)],
@@ -685,7 +662,53 @@ mod tests {
             "nothing for the held reading"
         );
         let answer = asked(&events, Provider::Claude).await;
-        assert!(matches!(&answer, Output::Read(read) if read.reading.at.0.0 == START - 7_200));
+        assert!(
+            matches!(&answer, Output::Read(read) if read.reading.at.0.0 == START - 7_200
+                && read.failure_option.is_some())
+        );
+        assert_eq!(provided.count(&Provider::Claude), 2);
+        *provided.down.lock().unwrap() = false;
+        let answer = asked(&events, Provider::Claude).await;
+        assert!(
+            matches!(&answer, Output::Read(read) if read.reading.at.0.0 >= START
+                && read.failure_option.is_none())
+        );
+        let _ = asked(&events, Provider::Claude).await;
+        assert_eq!(provided.count(&Provider::Claude), 3, "and is fresh again");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn after_a_redeem_the_next_question_reads() {
+        let provided = Provided::new(0);
+        let events = started(&provided, vec![reading(Provider::Codex, START, 0)]);
+        events.send(Event::Redeemed(Provider::Codex)).unwrap();
+        settle().await;
+        assert!(
+            provided.reads().is_empty(),
+            "the redeem itself reads nothing"
+        );
+        let _ = asked(&events, Provider::Codex).await;
+        assert_eq!(provided.count(&Provider::Codex), 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_question_waits_for_one_read_whatever_turns_end_meanwhile() {
+        let provided = Provided::new(0).held();
+        let events = started(&provided, Vec::new());
+        let question = tokio::spawn({
+            let events = events.clone();
+            async move { asked(&events, Provider::Codex).await }
+        });
+        settle().await;
+        events.send(ended(Provider::Codex, START + 1)).unwrap();
+        settle().await;
+        provided.release();
+        assert!(matches!(question.await.unwrap(), Output::Read(_)));
+        assert_eq!(
+            provided.count(&Provider::Codex),
+            2,
+            "the turn's own read follows"
+        );
     }
 
     #[tokio::test(start_paused = true)]

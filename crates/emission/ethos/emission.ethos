@@ -1,27 +1,17 @@
 Emission
-[ :signal_energy_nexus:[ Reading ResetId Recipient Level Provider Reset CodexProgram ClaudeCredentials ] ]
+[ :signal_energy_nexus:[ Reading ResetId Recipient Level Provider Failure CodexProgram ClaudeCredentials ] ]
 [ CodexRateLimits                                          ; one external call per emission, the n-th outcome its own
   CodexConsumeReset
   ClaudeUsage
-  Send
-  SendFault ]
+  Send ]
 [ CodexRateLimitsObserved.Observation                      ; Codex's rate limits, read through its app-server
   CodexResetConsumed.Consumption                           ; one reset consumed, idempotently
   ClaudeUsageObserved.Observation                          ; Claude's usage, read with its credentials
-  ReminderSent.Delivery                                    ; one reminder sent through the Flow Nexus socket
-  FaultSent.Delivery ]                                     ; one Session-spent fault sent through the Flow Nexus socket
+  ReminderSent.Delivery ]                                  ; one reminder sent through the Flow Nexus socket
 [ CodexRateLimits.{ CodexProgram }
   ClaudeUsage.{ ClaudeCredentials }
   CodexConsumeReset.{ CodexProgram ResetId Idempotency.String }
   Send.{ Recipient Provider Level }
-  SendFault.{ Recipient Provider }                         ; the provider's Session is spent out: a fault in the pace of work
   Observation.[ Observed.Reading Down.Failure ]            ; what the translator observed, or the provider down and how
-  Failure.{ Cause Status.Option<HttpStatus> RetryAfter.Option<Seconds> } ; one failed reading: why, the answer's status, and when the provider said to come back
-  Cause.[ CredentialsUnreadable                            ; the credentials file is missing, not JSON, or holds no token
-          Unreached                                        ; the provider did not answer
-          Refused                                          ; the provider answered with a status that is not a success
-          AnswerUnreadable ]                               ; the provider answered and its answer holds no reading
-  HttpStatus.Integer                                       ; the status of the provider's answer
-  Seconds.Integer                                          ; the provider's retry-after, whole seconds from the answer
-  Consumption.[ Reset NothingToReset NoCredit AlreadyRedeemed Down ] ; the reset-consumption outcomes
+  Consumption.[ Reset NothingToReset NoCredit AlreadyRedeemed Down.Failure ] ; Codex's own four outcomes of a reset, or no outcome and why
   Delivery.[ Sent Down ] ]                                 ; the reminder submitted, or not

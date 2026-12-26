@@ -12,16 +12,15 @@
 pub use crate::generated::cli::{
     CliConfiguration, ConfigurationPath, ConfigurationRefusal, PlaceName, Reason, RefusedFile,
 };
-use datom_codec::{Actualizing, Datomizable, Potential};
+use crate::TextClienting;
+use datom_codec::{Actualizing, Potential};
 use energy_nexus_wire::Place;
 use std::ffi::OsStr;
 use std::path::PathBuf;
 
 impl std::fmt::Display for ConfigurationRefusal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        use protos::{Protosizable, Textualizable};
-        let text = self.datomize(Vec::new()).protosize().textualize();
-        formatter.write_str(&text)
+        formatter.write_str(&crate::encode(self))
     }
 }
 
@@ -89,14 +88,8 @@ impl ConfigurationFile {
                 }))
             }
         };
-        let mut budget = datom_codec::Budget {
-            remaining: 65_536,
-            reader: protos::ReaderBudget::try_from(65_536).expect("a constant reader budget"),
-            depth: 0,
-            maximum_depth: 64,
-        };
         let configuration = Potential::<CliConfiguration>::from(source.trim())
-            .actualize(&mut budget)
+            .actualize(&mut crate::budget())
             .map_err(|error| {
                 ConfigurationRefusal::Invalid(RefusedFile {
                     configuration_path: ConfigurationPath(path.clone()),
@@ -126,6 +119,30 @@ impl ConfiguredPlace for Place {
             .and_then(|file| file.read())
             .map_err(|refusal| refusal.to_string())?;
         Place::resolve(energy_nexus_wire::PlaceName(configuration.place_name.0))
+    }
+}
+
+/// The place the CLI's configuration names; the CLI ends with the refusal when
+/// it names none.
+pub fn configured_place() -> Place {
+    Place::configured().unwrap_or_else(|refusal| {
+        eprintln!("{refusal}");
+        std::process::exit(2)
+    })
+}
+
+/// A CLI of one datom: it is sent to the place's translator, and each answer
+/// is printed as it comes.
+pub fn text_client(name: &str, meta: bool) {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let [text] = arguments.as_slice() else {
+        eprintln!("usage: {name} '<datom>'; the place is read from $XDG_CONFIG_HOME/nexus/energy-nexus.datom");
+        std::process::exit(2)
+    };
+    let answered = configured_place().request(text, meta, |answer| println!("{answer}"));
+    if let Err(error) = answered {
+        eprintln!("{error}");
+        std::process::exit(1)
     }
 }
 

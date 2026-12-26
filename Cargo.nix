@@ -73,16 +73,6 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
-    "energy-nexus-test-fixtures" = rec {
-      packageId = "energy-nexus-test-fixtures";
-      build = internal.buildRustCrateWithFeatures {
-        packageId = "energy-nexus-test-fixtures";
-      };
-
-      # Debug support which might change between releases.
-      # File a bug if you depend on any for non-debug work!
-      debug = internal.debugCrate { inherit packageId; };
-    };
     "energy-nexus-translator" = rec {
       packageId = "energy-nexus-translator";
       build = internal.buildRustCrateWithFeatures {
@@ -496,7 +486,7 @@ rec {
       };
       "energy-nexus-core" = rec {
         crateName = "energy-nexus-core";
-        version = "0.9.20";
+        version = "0.10.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/core; };
         libName = "energy_nexus_core";
@@ -541,10 +531,6 @@ rec {
         ];
         devDependencies = [
           {
-            name = "energy-nexus-test-fixtures";
-            packageId = "energy-nexus-test-fixtures";
-          }
-          {
             name = "flow-ethos";
             packageId = "flow-ethos 0.62.0";
             usesDefaultFeatures = false;
@@ -566,7 +552,7 @@ rec {
       };
       "energy-nexus-daemon" = rec {
         crateName = "energy-nexus-daemon";
-        version = "0.9.20";
+        version = "0.10.0";
         edition = "2021";
         crateBin = [
           {
@@ -622,10 +608,6 @@ rec {
             packageId = "datom-codec 0.40.0";
           }
           {
-            name = "energy-nexus-test-fixtures";
-            packageId = "energy-nexus-test-fixtures";
-          }
-          {
             name = "energy-nexus-translator";
             packageId = "energy-nexus-translator";
           }
@@ -651,11 +633,6 @@ rec {
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
           {
-            name = "rustix";
-            packageId = "rustix";
-            features = [ "event" "process" ];
-          }
-          {
             name = "signal-flow";
             packageId = "signal-flow 0.91.0";
             rename = "running-flow";
@@ -676,7 +653,7 @@ rec {
       };
       "energy-nexus-emission" = rec {
         crateName = "energy-nexus-emission";
-        version = "0.9.20";
+        version = "0.10.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "energy_nexus_emission";
@@ -714,17 +691,9 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "energy-nexus-test-fixtures" = rec {
-        crateName = "energy-nexus-test-fixtures";
-        version = "0.9.20";
-        edition = "2021";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/test-fixtures; };
-        libName = "energy_nexus_test_fixtures";
-
-      };
       "energy-nexus-translator" = rec {
         crateName = "energy-nexus-translator";
-        version = "0.9.20";
+        version = "0.10.0";
         edition = "2021";
         crateBin = [
           {
@@ -790,7 +759,7 @@ rec {
           {
             name = "nix";
             packageId = "nix";
-            features = [ "socket" "signal" "inotify" "event" ];
+            features = [ "socket" "poll" "inotify" "event" ];
           }
           {
             name = "protos";
@@ -857,16 +826,11 @@ rec {
       };
       "energy-nexus-wire" = rec {
         crateName = "energy-nexus-wire";
-        version = "0.9.20";
+        version = "0.10.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/wire; };
         libName = "energy_nexus_wire";
         dependencies = [
-          {
-            name = "nix";
-            packageId = "nix";
-            features = [ "signal" "socket" "fs" ];
-          }
           {
             name = "rkyv";
             packageId = "rkyv";
@@ -1699,7 +1663,7 @@ rec {
           "default" = [ "std" "general" "errno" ];
           "rustc-dep-of-std" = [ "core" "no_std" ];
         };
-        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" "prctl" ];
+        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" ];
       };
       "log" = rec {
         crateName = "log";
@@ -1765,13 +1729,13 @@ rec {
       };
       "meta-signal-energy-nexus" = rec {
         crateName = "meta-signal-energy-nexus";
-        version = "0.11.1";
+        version = "0.12.0";
         edition = "2021";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-energy-nexus";
-          rev = "2e1f002f262e406f905cebc9b35042f989dd0a1d";
-          sha256 = "0iwdcs97rdnmswgznjwapjggwvlkqc88gvpyi9rwcw916lavdnib";
+          rev = "04366d75d7e82fabacda39e613adf16b8ee85164";
+          sha256 = "03jnm8lka2rw6yi3w2781i4w5238hymi162lyhmg078666mkgv6m";
         };
         libName = "meta_signal_energy_nexus";
         dependencies = [
@@ -1945,7 +1909,7 @@ rec {
           "user" = [ "feature" ];
           "zerocopy" = [ "fs" "uio" ];
         };
-        resolvedDefaultFeatures = [ "default" "event" "fs" "inotify" "memoffset" "poll" "process" "signal" "socket" "time" ];
+        resolvedDefaultFeatures = [ "default" "event" "inotify" "memoffset" "poll" "process" "signal" "socket" "time" ];
       };
       "num-conv" = rec {
         crateName = "num-conv";
@@ -2582,7 +2546,7 @@ rec {
           "thread" = [ "linux-raw-sys/prctl" ];
           "use-libc" = [ "libc_errno" "libc" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "event" "fs" "process" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "fs" "std" ];
       };
       "rustls" = rec {
         crateName = "rustls";
@@ -2926,13 +2890,13 @@ rec {
       };
       "signal-energy-nexus" = rec {
         crateName = "signal-energy-nexus";
-        version = "0.11.1";
+        version = "0.12.0";
         edition = "2021";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-energy-nexus";
-          rev = "5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84";
-          sha256 = "0lcv4kzz6qn196cvdph69m8hknkvc5b6xm447hsdg55mgsaxz7q1";
+          rev = "ffdee71069395d8fd00577e5a7caa23b4516f67e";
+          sha256 = "15h5lr6dans3wm7xyph0jfmnf74y47pdfhq8s59jlh8z8j2d8f9g";
         };
         libName = "signal_energy_nexus";
         dependencies = [

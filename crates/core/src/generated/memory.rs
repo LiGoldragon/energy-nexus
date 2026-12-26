@@ -15,7 +15,6 @@ extern crate alloc;
 )]
 pub struct Memory {
     pub latest_vector: alloc::vec::Vec<Latest>,
-    pub history: History,
     pub configuration: Configuration,
 }
 #[rustfmt::skip]
@@ -29,13 +28,6 @@ pub struct Latest {
     pub reading: signal_energy_nexus::Reading,
     pub level: signal_energy_nexus::Level,
 }
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct History(pub alloc::vec::Vec<signal_energy_nexus::Reading>);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(

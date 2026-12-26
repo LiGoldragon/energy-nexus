@@ -59,3 +59,13 @@ pub enum ConfigurationRefusal {
     Unreadable(RefusedFile),
     Invalid(RefusedFile),
 }
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
+pub enum Unanswered {
+    Unreadable(alloc::string::String),
+    Down(alloc::string::String),
+}

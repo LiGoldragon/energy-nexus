@@ -150,3 +150,19 @@ fn a_missing_configuration_is_refused_naming_its_path() {
     );
     assert_untouched(&public);
 }
+
+#[test]
+fn a_client_whose_translator_is_away_says_so_and_fails() {
+    let world = World::new();
+    world.configure("{ main }\n");
+    for (client, arguments) in [
+        (CLIENT, &["Read.Codex"][..]),
+        (META, &["Configure.RedeemExpiring.720"][..]),
+        (PACE, &[][..]),
+    ] {
+        let failed = world.run(client, arguments);
+        assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        assert!(stderr.contains("No such file"), "{stderr}");
+    }
+}

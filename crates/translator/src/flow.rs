@@ -2,9 +2,8 @@
 //!
 //! The translator subscribes to the Flow Nexus at the place, `Observe.TurnEnds`
 //! on its ordinary socket, and hands each frame to the daemon. When Flow
-//! goes, the subscription closes and Energy keeps running: the daemon's
-//! connection stays open, readings and questions go on from memory, and the
-//! translator waits for Flow's socket to appear in the place's runtime
+//! goes, the subscription closes and Energy keeps running: the daemon is told
+//! `Down` on its connection, which stays open, and the translator waits for Flow's socket to appear in the place's runtime
 //! directory, watched by inotify. It subscribes again on that event, and the
 //! new opening (the last turn end on each provider) reaches the daemon as the
 //! first one did at start. Nothing is tried on a timer: the watch is armed
@@ -33,70 +32,6 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// How long one read of Flow's answer to the greeting may wait. It is the
-/// read timeout of the connection (`SO_RCVTIMEO`), so it bounds each read
-/// of the receipt and not the greeting as a whole: a Flow that sends no byte
-/// for this long has failed the subscription, while a Flow that sends the
-/// receipt's bytes one at a time, each sooner than this, is waited on as
-/// long as it goes on. No absolute deadline is kept for the handshake.
-/// A Flow that accepted the connection and says nothing is a failed
-/// subscription (`SubscriptionFailure::GreetingUnanswered`), which waits for
-/// the socket's next event like any other.
-///
-/// The wait is a configured input of the translator: its optional fourth
-/// start argument, whole seconds (`energy-translator NAME RUNTIME STATE
-/// [GREETING_WAIT_SECONDS]`), and `GreetingWait::default()`, thirty seconds,
-/// where none is given.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GreetingWait(Duration);
-impl GreetingWait {
-    /// The wait where none is configured.
-    pub const DEFAULT_SECONDS: u64 = 30;
-    /// A wait of `duration`, which a read timeout cannot take as zero.
-    pub fn new(duration: Duration) -> Result<Self, GreetingWaitRefusal> {
-        if duration.is_zero() {
-            Err(GreetingWaitRefusal::Zero)
-        } else {
-            Ok(Self(duration))
-        }
-    }
-    pub fn duration(&self) -> Duration {
-        self.0
-    }
-}
-impl Default for GreetingWait {
-    fn default() -> Self {
-        Self(Duration::from_secs(Self::DEFAULT_SECONDS))
-    }
-}
-/// A configured greeting wait is whole seconds.
-impl std::str::FromStr for GreetingWait {
-    type Err = GreetingWaitRefusal;
-    fn from_str(text: &str) -> Result<Self, Self::Err> {
-        let seconds = text
-            .parse::<u64>()
-            .map_err(|_| GreetingWaitRefusal::NotWholeSeconds(text.to_owned()))?;
-        Self::new(Duration::from_secs(seconds))
-    }
-}
-/// Why a configured greeting wait is refused.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum GreetingWaitRefusal {
-    /// A read timeout of zero would wait for nothing.
-    Zero,
-    NotWholeSeconds(String),
-}
-impl std::fmt::Display for GreetingWaitRefusal {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Zero => write!(formatter, "the greeting wait is zero seconds"),
-            Self::NotWholeSeconds(text) => {
-                write!(formatter, "the greeting wait {text:?} is not whole seconds")
-            }
-        }
-    }
-}
-
 /// Why one subscription was not opened. Each is a failed attempt; the
 /// relay waits for the next event of Flow's socket.
 #[derive(Debug)]
@@ -112,10 +47,9 @@ pub enum SubscriptionFailure {
     GreetedAnotherContract(signal_flow::ContractDigest),
     /// Flow's answer to the greeting is no `HandshakeReceipt`.
     ReceiptUnreadable(String),
-    /// A read of Flow's answer to the greeting waited the configured
-    /// `GreetingWait` and got no byte. The wait is per read: see
-    /// `GreetingWait`. No query was sent.
-    GreetingUnanswered(GreetingWait),
+    /// A read of Flow's answer to the greeting waited this long and got no
+    /// byte. No query was sent.
+    GreetingUnanswered(Duration),
 }
 impl From<std::io::Error> for SubscriptionFailure {
     fn from(error: std::io::Error) -> Self {
@@ -150,8 +84,7 @@ impl std::fmt::Display for SubscriptionFailure {
             }
             Self::GreetingUnanswered(wait) => write!(
                 formatter,
-                "Flow sent no byte of the greeting receipt for {:?}",
-                wait.duration()
+                "Flow sent no byte of the greeting receipt for {wait:?}"
             ),
         }
     }
@@ -162,14 +95,14 @@ impl std::fmt::Display for SubscriptionFailure {
 /// read of the receipt waits at most `wait`; the whole handshake has no
 /// deadline.
 pub trait GreetsFlowNexus {
-    fn greet_flow(&mut self, wait: GreetingWait) -> Result<(), SubscriptionFailure>;
+    fn greet_flow(&mut self, wait: Duration) -> Result<(), SubscriptionFailure>;
 }
 impl GreetsFlowNexus for UnixStream {
-    fn greet_flow(&mut self, wait: GreetingWait) -> Result<(), SubscriptionFailure> {
+    fn greet_flow(&mut self, wait: Duration) -> Result<(), SubscriptionFailure> {
         let greeting = rkyv::to_bytes::<rkyv::rancor::Error>(&signal_flow::Input::greeting())
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
         self.write_flow_frame(&greeting)?;
-        self.set_read_timeout(Some(wait.duration()))?;
+        self.set_read_timeout(Some(wait))?;
         let frame = match self.read_flow_frame() {
             Ok(frame) => frame,
             Err(error)
@@ -206,9 +139,9 @@ pub trait SubscribesToFlow: Send + 'static {
     fn subscribe(&self, socket: &Path) -> Result<UnixStream, SubscriptionFailure>;
 }
 /// The subscription as Flow takes it: the greeting,
-/// whose receipt each read waits for `greeting_wait`, then `Observe.TurnEnds`.
+/// whose receipt each read waits for `wait`, then `Observe.TurnEnds`.
 pub struct ObserveTurnEnds {
-    pub greeting_wait: GreetingWait,
+    pub wait: Duration,
 }
 impl SubscribesToFlow for ObserveTurnEnds {
     fn subscribe(&self, socket: &Path) -> Result<UnixStream, SubscriptionFailure> {
@@ -216,7 +149,7 @@ impl SubscribesToFlow for ObserveTurnEnds {
         let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&query)
             .map_err(|error| std::io::Error::new(std::io::ErrorKind::InvalidData, error))?;
         let mut flow = UnixStream::connect(socket)?;
-        flow.greet_flow(self.greeting_wait)?;
+        flow.greet_flow(self.wait)?;
         flow.write_flow_frame(&bytes)?;
         Ok(flow)
     }
@@ -266,12 +199,12 @@ impl std::fmt::Display for NoticeFailure {
 }
 /// Sends itself to the Flow Nexus on its ordinary socket. Each read of
 /// Flow's answers, the greeting's receipt and the answer to the `Send`,
-/// waits at most the configured greeting wait.
+/// waits at most `wait`.
 pub trait NotifiesFlow {
-    fn notify(&self, socket: &Path, wait: GreetingWait) -> Result<(), NoticeFailure>;
+    fn notify(&self, socket: &Path, wait: Duration) -> Result<(), NoticeFailure>;
 }
 impl NotifiesFlow for Notice {
-    fn notify(&self, socket: &Path, wait: GreetingWait) -> Result<(), NoticeFailure> {
+    fn notify(&self, socket: &Path, wait: Duration) -> Result<(), NoticeFailure> {
         use flow_ethos::OpenEnum as _;
         let faculty = &self.recipient.0;
         let send = signal_flow::Input::Send(signal_flow::TargetedRequest {
@@ -290,8 +223,7 @@ impl NotifiesFlow for Notice {
         flow.greet_flow(wait).map_err(NoticeFailure::Ungreeted)?;
         let unanswered = |error: std::io::Error| NoticeFailure::Unanswered(error.to_string());
         flow.write_flow_frame(&bytes).map_err(unanswered)?;
-        flow.set_read_timeout(Some(wait.duration()))
-            .map_err(unanswered)?;
+        flow.set_read_timeout(Some(wait)).map_err(unanswered)?;
         let frame = flow.read_flow_frame().map_err(unanswered)?;
         match rkyv::from_bytes::<signal_flow::Output, rkyv::rancor::Error>(&frame) {
             Ok(signal_flow::Output::SendAccepted(_)) => Ok(()),
@@ -409,9 +341,9 @@ fn send(daemon: &mut UnixStream, output: EmissionOutput) -> Result<(), String> {
         })
 }
 impl<S: SubscribesToFlow> TurnEndRelay<S> {
-    /// Arms the watch on Flow's socket, then relays (`run`); a watch that
-    /// cannot be armed is answered `Down`.
-    pub fn start(socket: PathBuf, subscriber: S, mut daemon: UnixStream) {
+    /// Arms the watch on Flow's socket, then relays (`run`); the daemon's
+    /// connection closes when no watch can be armed.
+    pub fn start(socket: PathBuf, subscriber: S, daemon: UnixStream) {
         match FlowWatch::arm(socket.clone()) {
             Ok(watch) => Self {
                 watch,
@@ -424,7 +356,6 @@ impl<S: SubscribesToFlow> TurnEndRelay<S> {
                     "no watch on {}: {error}; Flow's turn ends are not held",
                     socket.display()
                 ));
-                let _ = send(&mut daemon, EmissionOutput::Down);
             }
         }
     }
@@ -459,8 +390,7 @@ impl<S: SubscribesToFlow> TurnEndRelay<S> {
     }
     /// Looks for Flow once, the watch already armed; then forwards each
     /// subscription and waits for Flow's socket between them. Returns when
-    /// the daemon goes, or sends `Down` and returns when the place's
-    /// directory is lost.
+    /// the daemon goes, or when the place's directory is lost.
     fn run(mut self) {
         let mut subscribed = match self.subscriber.subscribe(self.watch.socket()) {
             Ok(flow) => Some(flow),
@@ -480,7 +410,6 @@ impl<S: SubscribesToFlow> TurnEndRelay<S> {
                             "the watch on {} is lost; Flow's turn ends end",
                             self.watch.socket().display()
                         ));
-                        let _ = send(&mut self.daemon, EmissionOutput::Down);
                         return;
                     }
                 },
@@ -546,7 +475,8 @@ impl<S: SubscribesToFlow> TurnEndRelay<S> {
         }
     }
     /// Hands each frame of one subscription to the daemon, until Flow closes
-    /// it or the daemon goes; the Flow connection is closed with it.
+    /// it, which the daemon is told as `Down`, or the daemon goes; the Flow
+    /// connection is closed with it.
     fn forward(&mut self, mut flow: UnixStream) -> Forwarded {
         let Ok(epoll) = self.epoll(&flow) else {
             return Forwarded::FlowClosed;
@@ -556,19 +486,18 @@ impl<S: SubscribesToFlow> TurnEndRelay<S> {
                 return Forwarded::FlowClosed;
             };
             if ready.contains(&DAEMON) {
-                let _ = flow.shutdown(std::net::Shutdown::Both);
                 return Forwarded::DaemonGone;
             }
             let outcome = match flow.read_flow_frame() {
                 Ok(frame) => turn_end_outcome(&frame),
                 Err(_) => EmissionOutput::Down,
             };
-            if matches!(outcome, EmissionOutput::Down) {
-                return Forwarded::FlowClosed;
-            }
+            let closed = matches!(outcome, EmissionOutput::Down);
             if send(&mut self.daemon, outcome).is_err() {
-                let _ = flow.shutdown(std::net::Shutdown::Both);
                 return Forwarded::DaemonGone;
+            }
+            if closed {
+                return Forwarded::FlowClosed;
             }
         }
     }
@@ -581,7 +510,7 @@ mod tests {
     //! accepted connection, a frame) and bounded by EVENT_WAIT.
     use super::*;
     use crate::FlowFraming;
-    use energy_nexus_wire::{PlacedSocket, PlacesSocket};
+    use energy_nexus_wire::PlacesSocket;
     use signal::{Restorable, Signal};
     use std::io::ErrorKind;
     use std::os::unix::fs::PermissionsExt;
@@ -590,6 +519,8 @@ mod tests {
     use std::time::Duration;
 
     const EVENT_WAIT: Duration = Duration::from_secs(60);
+    /// How long the relay waits for a Flow that answers.
+    const GREETING: Duration = Duration::from_secs(30);
 
     /// How one attempt failed, as the tests compare it.
     #[derive(Debug, PartialEq, Eq)]
@@ -604,7 +535,7 @@ mod tests {
     struct Counted(mpsc::Sender<Result<(), Failed>>);
     impl SubscribesToFlow for Counted {
         fn subscribe(&self, socket: &Path) -> Result<UnixStream, SubscriptionFailure> {
-            let result = observing(GreetingWait::default()).subscribe(socket);
+            let result = observing(GREETING).subscribe(socket);
             let _ = self.0.send(
                 result
                     .as_ref()
@@ -640,7 +571,7 @@ mod tests {
     /// under a temporary name, its mode set, listening, then renamed to its
     /// name.
     fn placed(socket: &Path) -> UnixListener {
-        PlacedSocket::at(socket).unwrap().claim(drop).unwrap()
+        socket.place_socket().unwrap()
     }
 
     /// The other files of a shared place changing: no event of Flow's.
@@ -719,8 +650,8 @@ mod tests {
         read
     }
 
-    fn observing(greeting_wait: GreetingWait) -> ObserveTurnEnds {
-        ObserveTurnEnds { greeting_wait }
+    fn observing(wait: Duration) -> ObserveTurnEnds {
+        ObserveTurnEnds { wait }
     }
 
     /// The receipt of a Flow built on another contract, naming its digest.
@@ -825,8 +756,9 @@ mod tests {
         );
 
         // Flow goes: it closes the subscription and removes its socket. The
-        // daemon hears nothing of it, and nothing is attempted.
+        // daemon is told, and nothing is attempted.
         drop(peer);
+        assert_eq!(outcome(&mut daemon), EmissionOutput::Down);
         drop(first);
         std::fs::remove_file(&socket).unwrap();
         others_change(&runtime);
@@ -896,12 +828,13 @@ mod tests {
         });
         assert_eq!(attempts.recv_timeout(EVENT_WAIT).unwrap(), Ok(()));
         let (peer, _) = accepted(taking);
-        // Flow goes and the place's runtime directory is removed: the watch
-        // is lost, and the daemon is told the turn ends ended.
+        // Flow goes, and the daemon is told. Then the place's runtime
+        // directory is removed: the watch is lost, and the relay ends.
         drop(peer);
+        assert_eq!(outcome(&mut daemon), EmissionOutput::Down);
         drop(listener);
         std::fs::remove_dir_all(&runtime).unwrap();
-        assert_eq!(outcome(&mut daemon), EmissionOutput::Down);
+        assert!(daemon.read_frame().is_err(), "the relay closed");
         relay.join().unwrap();
         assert!(attempts.try_recv().is_err(), "no attempt after the first");
     }
@@ -912,7 +845,7 @@ mod tests {
         let socket = directory.path().join("flow.sock");
         let listener = placed(&socket);
         let rest = answering(&listener, refusal());
-        match observing(GreetingWait::default()).subscribe(&socket) {
+        match observing(GREETING).subscribe(&socket) {
             Err(SubscriptionFailure::GreetingRefused(digest)) => {
                 assert_eq!(digest, signal_flow::ContractDigest(0x60))
             }
@@ -933,28 +866,11 @@ mod tests {
         let listener = placed(&socket);
         let other = signal_flow::ContractDigest(0x61);
         let rest = answering(&listener, signal_flow::HandshakeReceipt::Greeted(other));
-        match observing(GreetingWait::default()).subscribe(&socket) {
+        match observing(GREETING).subscribe(&socket) {
             Err(SubscriptionFailure::GreetedAnotherContract(digest)) => assert_eq!(digest, other),
             other => panic!("a typed failure, got {other:?}"),
         }
         assert!(rest.recv_timeout(EVENT_WAIT).unwrap().is_empty());
-    }
-
-    #[test]
-    fn a_greeting_wait_is_whole_seconds_with_a_default_of_thirty() {
-        assert_eq!(GreetingWait::default().duration(), Duration::from_secs(30));
-        assert_eq!(
-            "45".parse::<GreetingWait>().unwrap().duration(),
-            Duration::from_secs(45)
-        );
-        assert_eq!("0".parse::<GreetingWait>(), Err(GreetingWaitRefusal::Zero));
-        for text in ["", "1.5", "-3", "thirty"] {
-            assert_eq!(
-                text.parse::<GreetingWait>(),
-                Err(GreetingWaitRefusal::NotWholeSeconds(text.into())),
-                "{text:?}"
-            );
-        }
     }
 
     #[test]
@@ -963,7 +879,7 @@ mod tests {
         let socket = directory.path().join("flow.sock");
         let listener = placed(&socket);
         let rest = slow(&listener, None);
-        let wait = GreetingWait::new(Duration::from_millis(150)).unwrap();
+        let wait = Duration::from_millis(150);
         let begun = std::time::Instant::now();
         match observing(wait).subscribe(&socket) {
             Err(SubscriptionFailure::GreetingUnanswered(waited)) => assert_eq!(waited, wait),
@@ -991,7 +907,7 @@ mod tests {
         let delay = Duration::from_millis(1500);
         // A wait shorter than Flow's answer fails, typed, with that wait.
         let rest = slow(&listener, Some(delay));
-        let short = GreetingWait::new(Duration::from_millis(200)).unwrap();
+        let short = Duration::from_millis(200);
         assert!(matches!(
             observing(short).subscribe(&socket),
             Err(SubscriptionFailure::GreetingUnanswered(waited)) if waited == short
@@ -1018,7 +934,7 @@ mod tests {
             .unwrap();
             let _ = taken.send((peer, query));
         });
-        let long = GreetingWait::new(Duration::from_secs(20)).unwrap();
+        let long = Duration::from_secs(20);
         let _flow = observing(long).subscribe(&socket).expect("a subscription");
         let (_peer, query) = accepted(take);
         assert_eq!(

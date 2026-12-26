@@ -9,9 +9,9 @@
   "git+https://github.com/LiGoldragon/flow?rev=2219e1b8f6c96c0a9113b41210115a96e4526b92#signal-flow@0.91.0": "1m5smkdm7vn55mg6cr1zrwx01jk807a9ynxwlq7gqpdv3s81x270",
   "git+https://github.com/LiGoldragon/flow?rev=58d9a7aef57b064bfa62de4a36730e0ea57de3dd#flow-ethos@0.62.0": "1mxi0a8i7qnr2zkzmxhih33fz0225gihndy7n2dnhyrmggyd9w9v",
   "git+https://github.com/LiGoldragon/flow?rev=58d9a7aef57b064bfa62de4a36730e0ea57de3dd#signal-flow@0.93.0": "1mxi0a8i7qnr2zkzmxhih33fz0225gihndy7n2dnhyrmggyd9w9v",
-  "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=2e1f002f262e406f905cebc9b35042f989dd0a1d#0.11.1": "0iwdcs97rdnmswgznjwapjggwvlkqc88gvpyi9rwcw916lavdnib",
+  "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=04366d75d7e82fabacda39e613adf16b8ee85164#0.12.0": "03jnm8lka2rw6yi3w2781i4w5238hymi162lyhmg078666mkgv6m",
   "git+https://github.com/LiGoldragon/protos?rev=88d3cdb6a59ac7399c81a672e2c469a85e4743cb#0.34.2": "00m91l33ajdlrbrrz8m1wm4v2jj943rdfk9122kha32dyzzpk4v2",
   "git+https://github.com/LiGoldragon/protos?rev=e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3#0.37.0": "0cdzr3dnm2d98scy3ycqqaschagxfh50gdzjn7yb6wvm4nldg2y0",
-  "git+https://github.com/LiGoldragon/signal-energy-nexus?rev=5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84#0.11.1": "0lcv4kzz6qn196cvdph69m8hknkvc5b6xm447hsdg55mgsaxz7q1",
+  "git+https://github.com/LiGoldragon/signal-energy-nexus?rev=ffdee71069395d8fd00577e5a7caa23b4516f67e#0.12.0": "15h5lr6dans3wm7xyph0jfmnf74y47pdfhq8s59jlh8z8j2d8f9g",
   "git+https://github.com/LiGoldragon/signal?rev=5864ab82392be20e01708a01c92c2e3638c49461#13.0.0": "0l62da43mmlclav0r9kwhbiy3kxxz1qx2hy3wn88v409s6381h8g"
 }

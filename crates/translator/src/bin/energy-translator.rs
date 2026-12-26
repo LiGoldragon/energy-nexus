@@ -1,34 +1,30 @@
-use energy_nexus_translator::flow::GreetingWait;
 use energy_nexus_translator::{Translating, Translator};
 use energy_nexus_wire::{Place, PlaceName};
+use std::num::NonZeroU64;
+
+/// How long a call waits, in seconds, where the start does not say.
+const WAIT_SECONDS: u64 = 30;
+
+/// The fourth argument is how long one call to Codex, to Claude or to Flow
+/// waits for its answer, in whole seconds.
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let name = arguments
         .next()
-        .expect("usage: energy-translator NAME RUNTIME STATE [GREETING_WAIT_SECONDS]");
-    let runtime = arguments
-        .next()
-        .map(std::path::PathBuf::from)
-        .expect("runtime");
-    let state = arguments
-        .next()
-        .map(std::path::PathBuf::from)
-        .expect("state");
-    // How long each read of Flow's greeting receipt waits, in whole seconds;
-    // thirty where none is given.
-    let greeting_wait = match arguments.next() {
-        Some(seconds) => seconds
-            .parse::<GreetingWait>()
-            .unwrap_or_else(|refusal| panic!("greeting wait: {refusal}")),
-        None => GreetingWait::default(),
-    };
+        .expect("usage: energy-translator NAME RUNTIME STATE [WAIT_SECONDS]");
+    let runtime = arguments.next().expect("runtime").into();
+    let state = arguments.next().expect("state").into();
+    let seconds = arguments.next().map_or(WAIT_SECONDS, |seconds| {
+        let seconds = seconds.parse::<NonZeroU64>();
+        seconds.expect("the wait is a number of seconds").get()
+    });
     Translator {
         place: Place {
             name: PlaceName(name),
             runtime,
             state,
         },
-        greeting_wait,
+        wait: std::time::Duration::from_secs(seconds),
     }
     .serve()
     .expect("serve translator")

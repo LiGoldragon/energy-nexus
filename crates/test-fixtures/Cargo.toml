@@ -1,9 +1,0 @@
-[package]
-name = "energy-nexus-test-fixtures"
-version = "0.9.20"
-edition.workspace = true
-rust-version.workspace = true
-publish = false
-
-[package.metadata.build-base]
-test-only = true

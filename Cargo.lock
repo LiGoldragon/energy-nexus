@@ -140,10 +140,9 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "energy-nexus-core"
-version = "0.9.20"
+version = "0.10.0"
 dependencies = [
  "datom-codec 0.40.0",
- "energy-nexus-test-fixtures",
  "energy-nexus-wire",
  "ethos-zero 36.0.0",
  "flow-ethos 0.62.0",
@@ -157,12 +156,11 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-daemon"
-version = "0.9.20"
+version = "0.10.0"
 dependencies = [
  "datom-codec 0.40.0",
  "energy-nexus-core",
  "energy-nexus-emission",
- "energy-nexus-test-fixtures",
  "energy-nexus-translator",
  "energy-nexus-wire",
  "flow-ethos 0.62.0",
@@ -170,7 +168,6 @@ dependencies = [
  "nix",
  "protos 0.37.0",
  "rkyv",
- "rustix",
  "signal",
  "signal-energy-nexus",
  "signal-flow 0.91.0",
@@ -180,7 +177,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-emission"
-version = "0.9.20"
+version = "0.10.0"
 dependencies = [
  "datom-codec 0.40.0",
  "ethos-zero 36.0.0",
@@ -190,12 +187,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "energy-nexus-test-fixtures"
-version = "0.9.20"
-
-[[package]]
 name = "energy-nexus-translator"
-version = "0.9.20"
+version = "0.10.0"
 dependencies = [
  "datom-codec 0.40.0",
  "energy-nexus-emission",
@@ -219,9 +212,8 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-wire"
-version = "0.9.20"
+version = "0.10.0"
 dependencies = [
- "nix",
  "rkyv",
  "signal",
  "tempfile",
@@ -489,8 +481,8 @@ dependencies = [
 
 [[package]]
 name = "meta-signal-energy-nexus"
-version = "0.11.1"
-source = "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=2e1f002f262e406f905cebc9b35042f989dd0a1d#2e1f002f262e406f905cebc9b35042f989dd0a1d"
+version = "0.12.0"
+source = "git+https://github.com/LiGoldragon/meta-signal-energy-nexus?rev=04366d75d7e82fabacda39e613adf16b8ee85164#04366d75d7e82fabacda39e613adf16b8ee85164"
 dependencies = [
  "datom-codec 0.40.0",
  "ethos-zero 36.0.0",
@@ -837,8 +829,8 @@ dependencies = [
 
 [[package]]
 name = "signal-energy-nexus"
-version = "0.11.1"
-source = "git+https://github.com/LiGoldragon/signal-energy-nexus?rev=5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84#5d857d6cd1bb23dd1724e5f82ab956bf6c3fef84"
+version = "0.12.0"
+source = "git+https://github.com/LiGoldragon/signal-energy-nexus?rev=ffdee71069395d8fd00577e5a7caa23b4516f67e#ffdee71069395d8fd00577e5a7caa23b4516f67e"
 dependencies = [
  "datom-codec 0.40.0",
  "ethos-zero 36.0.0",

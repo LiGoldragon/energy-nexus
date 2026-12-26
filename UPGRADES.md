@@ -1,5 +1,34 @@
 # Upgrades
 
+## 0.10.0 — Say what the provider says, and keep the latest reading alone
+
+Contracts: signal-energy-nexus 0.12.0 and meta-signal-energy-nexus
+0.12.0; their `UPGRADES.md` name each change. The daemon, the translator
+and the clients are one package and change together.
+
+What a client's text looks like has changed: `Read` answers
+`Some.True`/`None` where a provider may be silent, a fourth field with why
+the provider could not be read anew, and `Absent` where no turn end reaches
+Energy; `Refused.ProviderDown` carries the failure and not the provider's
+name.
+
+Memory: format version 7. A file of format version 6 (0.9.0 to 0.9.20) is
+read, its settings and latest readings carried and its history left, and
+is written in version 7 by the next change; to go back to 0.9.20, keep a
+copy of `energy.rkyv` taken before the start. A file of an earlier format is
+refused and left as it is: start 0.9.20 on it first. `energy-translator.rkyv`
+is not read any more, for the same reason.
+
+Taken out: the history of readings, which nothing read; the notice of a
+spent Session, which stands `Spent` in the pace; the upgrades of Memory
+formats 1 to 5; the removal of sockets at a stop and of what an earlier
+start left staged: a stop is the kernel's, and the next start replaces what
+is left.
+
+The translator's optional fourth argument, whole seconds, is now how long
+every call waits, to Codex and Claude as to Flow.
+
+
 ## 0.9.20 — Restore turn-end reads on Flow 0.104.3
 
 The translator greets Flow's ordinary Signal 0.91.0 at the running

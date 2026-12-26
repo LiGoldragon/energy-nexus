@@ -15,17 +15,11 @@ impl signal::Contracted for Input {
     const CONTRACT_SOURCE: &'static str = ETHOS;
 }
 
-impl Failure {
-    /// A failure with no answer from the provider: no status, no retry-after.
-    pub fn of(cause: Cause) -> Self {
-        Self {
-            cause,
-            status: Status(None),
-            retry_after: RetryAfter(None),
-        }
-    }
-    /// The seconds the provider said to wait, if it said.
-    pub fn retry_after_seconds(&self) -> Option<i64> {
-        self.retry_after.0.as_ref().map(|seconds| seconds.0)
+/// A call that brought no answer of a provider: its cause alone.
+pub fn failed(cause: signal_energy_nexus::Cause) -> signal_energy_nexus::Failure {
+    signal_energy_nexus::Failure {
+        cause,
+        status: signal_energy_nexus::Status(None),
+        retry_after: signal_energy_nexus::RetryAfter(None),
     }
 }

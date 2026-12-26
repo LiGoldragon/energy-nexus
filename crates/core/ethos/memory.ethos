@@ -1,8 +1,7 @@
 Matrix
 [ :signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone CodexProgram ClaudeCredentials ] ]
-[ Memory.{ ⟦ Latest ⟧ History Configuration }              ; the stored root of energy.rkyv, format version 6
+[ Memory.{ ⟦ Latest ⟧ Configuration }                      ; the stored root of energy.rkyv, format version 7
   Latest.{ Provider Reading Level }                        ; the latest observation and level for one provider
-  History.⟦ Reading ⟧                                      ; every reading, in the order taken
   Configuration.{ ⟦ Threshold ⟧ ⟦ Reminder ⟧ RedeemExpiring.Minutes RedeemUsedAtLeast.Percent Targets.⟦ ProviderTarget ⟧ ; the Nexus policy state, a target for each provider's Week window
                   Schedule.⟦ Span ⟧                        ; the usefulness of the hours of the week, span by span
                   ⟦ Override ⟧                             ; stretches of time whose usefulness is set over the schedule

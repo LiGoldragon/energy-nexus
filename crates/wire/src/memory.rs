@@ -1,27 +1,12 @@
-//! Energy's memory files on disk. Each is an envelope, then one rkyv
-//! archive: eight bytes naming the kind of file, the format version (u32,
-//! little-endian) and the archive's length (u64, little-endian). A file
-//! without the envelope was written before the envelope existed, and an
-//! envelope of an earlier version holds an earlier layout; its owner reads
-//! either in that layout and upgrades it on open.
+//! Energy's memory file on disk: an envelope, then one rkyv archive. The
+//! envelope is eight bytes naming the kind of file, the format version (u32,
+//! little-endian) and the archive's length (u64, little-endian). A file of
+//! the format before this one is read in its own layout; every other is
+//! refused and left as it is.
 use std::path::{Path, PathBuf};
 
-/// Discards the writer's abandoned sibling before opening the kept Memory.
-pub fn discard_staged_memory(place: &impl super::MemoryPathing) -> std::io::Result<()> {
-    let staged = place.staged_memory();
-    super::remove_file_if_present(&staged).map_err(|error| {
-        std::io::Error::new(
-            error.kind(),
-            format!(
-                "remove abandoned Memory stage {}: {error}",
-                staged.display()
-            ),
-        )
-    })
-}
-
 /// The envelope of one kind of memory file: the bytes that open it and the
-/// format version this build writes and reads.
+/// format version this build writes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Envelope {
     pub magic: [u8; 8],
@@ -40,11 +25,11 @@ pub enum MemoryRefusal {
         path: PathBuf,
         source: std::io::Error,
     },
-    /// Empty, shorter than its envelope, or an archive whose length
-    /// differs from the length the envelope declares.
+    /// Shorter than its envelope, or an archive whose length differs from the
+    /// length the envelope declares.
     Truncated { path: PathBuf, found: u64 },
-    /// No envelope, and not an archive of the layout written before it.
-    Unrecognized { path: PathBuf, bytes: u64 },
+    /// It does not open with this kind's envelope.
+    Unrecognized { path: PathBuf },
     /// The envelope names a format version this build does not read.
     UnsupportedVersion {
         path: PathBuf,
@@ -63,105 +48,64 @@ impl std::fmt::Display for MemoryRefusal {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Read { path, source } => {
-                write!(formatter, "memory {} could not be read: {source}", path.display())
+                write!(
+                    formatter,
+                    "memory {} could not be read: {source}",
+                    path.display()
+                )
             }
             Self::Truncated { path, found } => write!(
                 formatter,
-                "memory {} is empty, truncated or longer than its envelope declares ({found} bytes)",
+                "memory {} is not as long as its envelope declares ({found} bytes)",
                 path.display()
             ),
-            Self::Unrecognized { path, bytes } => write!(
-                formatter,
-                "memory {} ({bytes} bytes) has no envelope and is no archive of the layout \
-                 written before the envelope; it is left as it is",
-                path.display()
-            ),
+            Self::Unrecognized { path } => {
+                write!(formatter, "{} is no Energy memory", path.display())
+            }
             Self::UnsupportedVersion {
                 path,
                 found,
                 expected,
             } => write!(
                 formatter,
-                "memory {} has format version {found}; this build reads version {expected}",
+                "memory {} has format version {found}; this build reads version {expected} and \
+                 the one before it",
                 path.display()
             ),
             Self::Payload { path, reason } => {
                 write!(formatter, "memory {} is invalid: {reason}", path.display())
             }
             Self::Write { path, source } => {
-                write!(formatter, "memory {} could not be written: {source}", path.display())
+                write!(
+                    formatter,
+                    "memory {} could not be written: {source}",
+                    path.display()
+                )
             }
         }
     }
 }
 impl std::error::Error for MemoryRefusal {}
 
-/// The earlier layout an archive was read in.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Earlier {
-    /// Written before the envelope existed.
-    Unenveloped,
-    /// An envelope of this earlier format version.
-    Version(u32),
-}
-impl std::fmt::Display for Earlier {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Unenveloped => write!(formatter, "the archive written before the envelope"),
-            Self::Version(version) => write!(formatter, "format version {version}"),
-        }
-    }
-}
 /// What a memory path held.
 #[derive(Debug)]
-pub enum Admission<M: Persisted> {
+pub enum Admission<M> {
     /// No entry: the only case that makes a memory new, from the defaults.
     Absent,
-    /// A current envelope around a valid archive.
+    /// A memory of this format.
     Admitted(M),
-    /// An archive of an earlier layout, read in that layout and carried
-    /// into this one.
-    Upgraded(Earlier, Upgrade<M>),
-}
-/// The memory an earlier archive upgrades to, and what of it has no place
-/// in this layout.
-#[derive(Debug)]
-pub struct Upgrade<M: Persisted> {
-    pub memory: M,
-    pub uncarried: Vec<M::Uncarried>,
-}
-impl<M: Persisted + Default> From<Admission<M>> for Upgrade<M> {
-    /// The memory in use after opening: the defaults when absent, nothing
-    /// uncarried unless upgraded.
-    fn from(admission: Admission<M>) -> Self {
-        match admission {
-            Admission::Absent => Self {
-                memory: M::default(),
-                uncarried: Vec::new(),
-            },
-            Admission::Admitted(memory) => Self {
-                memory,
-                uncarried: Vec::new(),
-            },
-            Admission::Upgraded(_, upgrade) => upgrade,
-        }
-    }
+    /// A memory of the format before this one, carried into this one.
+    Upgraded(M),
 }
 
 /// A memory kept in one file under an envelope. The kind supplies its
-/// envelope, its archive in the current and every earlier layout and its
-/// rules; reading, the upgrade on open and the write are the defaults here.
+/// envelope, its archive in this layout and the one before, and its rules.
 pub trait Persisted: Sized {
     const ENVELOPE: Envelope;
-    /// The earlier envelope versions this kind upgrades on open.
-    const EARLIER_VERSIONS: &'static [u32] = &[];
-    /// What an earlier archive held that this layout has no place for.
-    type Uncarried: std::fmt::Display + std::fmt::Debug;
-    /// A current archive; the bytes are aligned to 16.
+    /// An archive of this format; the bytes are aligned to 16.
     fn from_archive(archive: &[u8]) -> Result<Self, String>;
-    /// An archive of an earlier layout: the one written before the envelope,
-    /// or one of `EARLIER_VERSIONS`; the bytes are aligned to 16.
-    fn upgrade(earlier: Earlier, archive: &[u8]) -> Result<Upgrade<Self>, String>;
+    /// An archive of the format before this one; the bytes are aligned to 16.
+    fn from_previous(archive: &[u8]) -> Result<Self, String>;
     fn to_archive(&self) -> Result<rkyv::util::AlignedVec, String>;
     /// The rules the content keeps, checked on every read and before every
     /// write, so a file this build writes is one it reads.
@@ -180,92 +124,76 @@ pub trait Persisted: Sized {
             path: path.to_owned(),
             source,
         })?;
-        let truncated = |found: usize| MemoryRefusal::Truncated {
+        let truncated = MemoryRefusal::Truncated {
             path: path.to_owned(),
-            found: found as u64,
+            found: bytes.len() as u64,
         };
         let payload = |reason: String| MemoryRefusal::Payload {
             path: path.to_owned(),
             reason,
         };
-        let magic = &Self::ENVELOPE.magic;
-        // Empty, or a proper prefix of the magic: a cut-off envelope.
-        if bytes.len() < magic.len() && magic.starts_with(&bytes) {
-            return Err(truncated(bytes.len()));
-        }
-        let mut aligned = rkyv::util::AlignedVec::<16>::new();
-        if !bytes.starts_with(magic) {
-            aligned.extend_from_slice(&bytes);
-            let upgrade = Self::upgrade(Earlier::Unenveloped, &aligned).map_err(|_| {
-                MemoryRefusal::Unrecognized {
-                    path: path.to_owned(),
-                    bytes: bytes.len() as u64,
-                }
-            })?;
-            upgrade.memory.validate().map_err(payload)?;
-            return Ok(Admission::Upgraded(Earlier::Unenveloped, upgrade));
-        }
         if bytes.len() < HEADER {
-            return Err(truncated(bytes.len()));
+            return Err(truncated);
         }
-        let version = u32::from_le_bytes(bytes[8..12].try_into().expect("four bytes"));
-        let current = version == Self::ENVELOPE.version;
-        if !current && !Self::EARLIER_VERSIONS.contains(&version) {
-            return Err(MemoryRefusal::UnsupportedVersion {
+        if !bytes.starts_with(&Self::ENVELOPE.magic) {
+            return Err(MemoryRefusal::Unrecognized {
                 path: path.to_owned(),
-                found: version,
-                expected: Self::ENVELOPE.version,
             });
         }
-        let declared = u64::from_le_bytes(bytes[12..20].try_into().expect("eight bytes"));
-        if u64::try_from(bytes.len() - HEADER).ok() != Some(declared) {
-            return Err(truncated(bytes.len()));
+        let found = u32::from_le_bytes(bytes[8..12].try_into().expect("four bytes"));
+        let declared = u64::from_le_bytes(bytes[12..HEADER].try_into().expect("eight bytes"));
+        let expected = Self::ENVELOPE.version;
+        if found != expected && found + 1 != expected {
+            return Err(MemoryRefusal::UnsupportedVersion {
+                path: path.to_owned(),
+                found,
+                expected,
+            });
         }
-        aligned.extend_from_slice(&bytes[HEADER..]);
-        if !current {
-            let earlier = Earlier::Version(version);
-            let upgrade = Self::upgrade(earlier, &aligned).map_err(payload)?;
-            upgrade.memory.validate().map_err(payload)?;
-            return Ok(Admission::Upgraded(earlier, upgrade));
+        if (bytes.len() - HEADER) as u64 != declared {
+            return Err(truncated);
         }
-        let memory = Self::from_archive(&aligned).map_err(payload)?;
+        let mut archive = rkyv::util::AlignedVec::<16>::new();
+        archive.extend_from_slice(&bytes[HEADER..]);
+        let memory = if found == expected {
+            Self::from_archive(&archive)
+        } else {
+            Self::from_previous(&archive)
+        }
+        .map_err(payload)?;
         memory.validate().map_err(payload)?;
-        Ok(Admission::Admitted(memory))
+        Ok(if found == expected {
+            Admission::Admitted(memory)
+        } else {
+            Admission::Upgraded(memory)
+        })
     }
     /// Writes the envelope and the archive to a sibling with extension
     /// `.new`, syncs it and renames it over the path. The Nexus is its
     /// memory's one writer.
     fn save(&self, path: &Path) -> Result<(), MemoryRefusal> {
-        self.validate().map_err(|reason| MemoryRefusal::Payload {
+        let payload = |reason| MemoryRefusal::Payload {
             path: path.to_owned(),
             reason,
-        })?;
-        let failure = |source| MemoryRefusal::Write {
-            path: path.to_owned(),
-            source,
         };
-        let archive = self.to_archive().map_err(|reason| {
-            failure(std::io::Error::new(std::io::ErrorKind::InvalidData, reason))
-        })?;
+        self.validate().map_err(payload)?;
+        let archive = self.to_archive().map_err(payload)?;
         let mut bytes = Vec::with_capacity(HEADER + archive.len());
         bytes.extend_from_slice(&Self::ENVELOPE.magic);
         bytes.extend_from_slice(&Self::ENVELOPE.version.to_le_bytes());
         bytes.extend_from_slice(&(archive.len() as u64).to_le_bytes());
         bytes.extend_from_slice(&archive);
-        let temporary = super::staged_memory_path(path);
-        let written = (|| {
+        let staged = path.with_extension("new");
+        (|| {
             use std::io::Write;
-            let mut file = std::fs::File::create(&temporary)?;
+            let mut file = std::fs::File::create(&staged)?;
             file.write_all(&bytes)?;
-            file.sync_all()
-        })();
-        if let Err(source) = written {
-            let _ = std::fs::remove_file(&temporary);
-            return Err(failure(source));
-        }
-        std::fs::rename(&temporary, path).map_err(|source| {
-            let _ = std::fs::remove_file(&temporary);
-            failure(source)
+            file.sync_all()?;
+            std::fs::rename(&staged, path)
+        })()
+        .map_err(|source| MemoryRefusal::Write {
+            path: path.to_owned(),
+            source,
         })
     }
 }

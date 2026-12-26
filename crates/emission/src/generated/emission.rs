@@ -60,71 +60,10 @@ pub struct Send {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
-pub struct SendFault {
-    pub recipient: signal_energy_nexus::Recipient,
-    pub provider: signal_energy_nexus::Provider,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
 pub enum Observation {
     Observed(signal_energy_nexus::Reading),
-    Down(Failure),
+    Down(signal_energy_nexus::Failure),
 }
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct Status(pub core::option::Option<HttpStatus>);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct RetryAfter(pub core::option::Option<Seconds>);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct Failure {
-    pub cause: Cause,
-    pub status: Status,
-    pub retry_after: RetryAfter,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub enum Cause {
-    CredentialsUnreadable,
-    Unreached,
-    Refused,
-    AnswerUnreadable,
-}
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct HttpStatus(pub i64);
-#[rustfmt::skip]
-#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-#[cfg_attr(
-    feature = "datom",
-    derive(datom_codec::Datomizable, datom_codec::Compositional)
-)]
-pub struct Seconds(pub i64);
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(
@@ -132,11 +71,11 @@ pub struct Seconds(pub i64);
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
 pub enum Consumption {
-    Reset(signal_energy_nexus::Reset),
+    Reset,
     NothingToReset,
     NoCredit,
     AlreadyRedeemed,
-    Down,
+    Down(signal_energy_nexus::Failure),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -159,7 +98,6 @@ pub enum Emission {
     CodexConsumeReset(CodexConsumeReset),
     ClaudeUsage(ClaudeUsage),
     Send(Send),
-    SendFault(SendFault),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -172,7 +110,6 @@ pub enum Outcome {
     CodexResetConsumed(Consumption),
     ClaudeUsageObserved(Observation),
     ReminderSent(Delivery),
-    FaultSent(Delivery),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -196,9 +133,5 @@ impl Emitted for ClaudeUsage {
 }
 #[rustfmt::skip]
 impl Emitted for Send {
-    type Outcome = Delivery;
-}
-#[rustfmt::skip]
-impl Emitted for SendFault {
     type Outcome = Delivery;
 }
