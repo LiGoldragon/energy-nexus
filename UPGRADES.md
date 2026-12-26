@@ -1,5 +1,19 @@
 # Upgrades
 
+## 0.10.1 — What the audit found, where the mend is no larger
+
+Contracts and Memory are those of 0.10.0.
+
+- A redeem of one reset carries one idempotency key however often it is
+  asked, so a redeem whose answer was lost spends no second reset.
+- What Codex refused before a window reset opens no redeem after it.
+- A subscriber is kept as it is told `Subscribed`: no change falls between.
+- A window's reset is read a second after its instant.
+- A provider that said how long to wait is asked again at the next read all
+  the same: every read is a call, and its answer is what the provider says.
+- What a Codex app-server writes to its error output is in the translator's
+  journal.
+
 ## 0.10.0 — Say what the provider says, and keep the latest reading alone
 
 Contracts: signal-energy-nexus 0.12.0 and meta-signal-energy-nexus

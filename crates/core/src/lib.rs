@@ -467,12 +467,14 @@ impl Redeeming for Memory {
         let week_used = latest.reading.window_vector.iter().any(|window| {
             window.name == Name::Week && window.used.0 .0 >= rule.redeem_used_at_least.0 .0
         });
-        if latest.reading.allowed.0 == Some(false) || (expiring && week_used) {
+        // What Codex refused before a window reset, it does not refuse now.
+        let refusing = latest.reading.allowed.0 == Some(false) && !latest.reading.has_reset(now);
+        if refusing || (expiring && week_used) {
             Ok(reset.clone())
         } else {
             refused(
-                "Codex does not say that usage is refused, and the soonest reset is outside the \
-                 configured rule",
+                "the reading held does not say that Codex refuses usage now, and the soonest reset \
+                 is outside the configured rule",
             )
         }
     }
@@ -576,6 +578,8 @@ mod tests {
         assert_eq!(id(&memory), Ok("soon".into()));
         memory.remember(held(false, Some(vec![reset("never", None)])));
         assert_eq!(id(&memory), Ok("never".into()));
+        // Refused before the window reset: that is over.
+        assert!(memory.redeemable(&Provider::Codex, 200).is_err());
         // Allowed by Codex: only one that expires within the rule's minutes.
         memory.remember(held(true, Some(vec![reset("soon", Some(900_000))])));
         assert!(matches!(id(&memory), Err(Refused::RuleRefused(_))));

@@ -7,7 +7,8 @@
 //!   going, its new opening is taken as the first one was.
 //! - Its window resets. Each reading says when its provider's next window
 //!   resets; the provider's alarm is set for that wall-clock instant and reads
-//!   once when it fires. A newer reading replaces the alarm. The alarm is on
+//!   once a second after it, when the provider answers of the new one. A
+//!   newer reading replaces the alarm. The alarm is on
 //!   the wall clock, absolute, so a suspend or a clock step does not make it
 //!   late: it fires at the instant, or at once on waking when that has passed.
 //! - A question: `Read.Provider` is answered from memory, unless there is no
@@ -215,10 +216,10 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
             self.on(event);
         }
     }
-    /// A reading is the provider's latest, and its next window reset the
-    /// provider's alarm.
+    /// A reading is the provider's latest, and the second after its next
+    /// window reset the provider's alarm.
     fn reading(&mut self, reading: &Reading) {
-        let resets = reading.next_reset().map(|instant| instant.0);
+        let resets = reading.next_reset().map(|instant| instant.0 + 1);
         self.clock.alarm(&reading.provider, resets, &self.events);
         self.track(&reading.provider).latest = Some(reading.clone());
     }
@@ -616,21 +617,21 @@ mod tests {
             &provided,
             vec![reading(Provider::Claude, START - 60, START + 3_600)],
         );
-        tokio::time::sleep(Duration::from_secs(3_599)).await;
-        assert!(provided.reads().is_empty(), "not before the reset");
+        tokio::time::sleep(Duration::from_secs(3_600)).await;
+        assert!(provided.reads().is_empty(), "not before the reset is past");
         tokio::time::sleep(Duration::from_secs(1)).await;
         settle().await;
-        assert_eq!(provided.reads(), vec![(Provider::Claude, START + 3_600)]);
+        assert_eq!(provided.reads(), vec![(Provider::Claude, START + 3_601)]);
         // The new reading's reset replaces the timer: one read five hours on.
-        tokio::time::sleep(Duration::from_secs(5 * 3_600 - 2)).await;
+        tokio::time::sleep(Duration::from_secs(5 * 3_600 - 1)).await;
         assert_eq!(provided.reads().len(), 1);
         tokio::time::sleep(Duration::from_secs(2)).await;
         settle().await;
         assert_eq!(
             provided.reads(),
             vec![
-                (Provider::Claude, START + 3_600),
-                (Provider::Claude, START + 3_600 + 5 * 3_600)
+                (Provider::Claude, START + 3_601),
+                (Provider::Claude, START + 3_602 + 5 * 3_600)
             ]
         );
     }
@@ -728,13 +729,13 @@ mod tests {
         tokio::time::sleep(Duration::from_secs(3_000 + 60)).await;
         assert_eq!(provided.reads().len(), 1);
         // Two hours after that reading, the new one fires.
-        tokio::time::sleep(Duration::from_secs(2 * 3_600 - 3_060)).await;
+        tokio::time::sleep(Duration::from_secs(2 * 3_600 - 3_059)).await;
         settle().await;
         assert_eq!(
             provided.reads(),
             vec![
                 (Provider::Codex, START + 600),
-                (Provider::Codex, START + 600 + 2 * 3_600)
+                (Provider::Codex, START + 601 + 2 * 3_600)
             ]
         );
     }
@@ -857,9 +858,9 @@ mod tests {
         let _events = schedule.sender();
         tokio::spawn(schedule.run());
         settle().await;
-        clock.step(START + 3_599);
+        clock.step(START + 3_600);
         settle().await;
-        assert!(provided.reads().is_empty(), "not before its instant");
+        assert!(provided.reads().is_empty(), "not before it is past");
         let monotonic = tokio::time::Instant::now();
         clock.step(START + 2 * 3_600);
         settle().await;

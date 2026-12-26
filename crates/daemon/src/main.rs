@@ -22,7 +22,6 @@ use signal_energy_nexus::{
     Reset, ResetStatus, TurnEndSubscription,
 };
 use state_lock::StateLock;
-use std::collections::HashMap;
 use std::io::Read;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -34,16 +33,11 @@ struct Nexus {
     memory: Memory,
     subscribers: Vec<Arc<UnixStream>>,
     place: Place,
-    /// Each provider that said to wait: the instant it may be read again, its
-    /// `retry-after` from when it came, and the failure that said so.
-    withheld: HashMap<Provider, (Instant, Failure)>,
-    /// Unix seconds now: the wall clock, and in a test one it sets.
-    now: fn() -> i64,
     /// Whether Flow's turn ends reach the Nexus, as the translator last
     /// told it; every read answers with it.
     turn_ends: TurnEndSubscription,
 }
-fn wall_now() -> i64 {
+fn now() -> i64 {
     WallClock::default().unix_now()
 }
 fn lock(nexus: &Mutex<Nexus>) -> MutexGuard<'_, Nexus> {
@@ -141,8 +135,7 @@ impl Nexus {
                 }
             }
             Operation::Redeeming(provider) => {
-                let now = (self.now)();
-                let reset = match self.memory.redeemable(&provider, now) {
+                let reset = match self.memory.redeemable(&provider, now()) {
                     Ok(reset) => reset,
                     Err(refused) => return Outcome::Failed(refused),
                 };
@@ -155,7 +148,7 @@ impl Nexus {
                         self.emit(Emission::CodexConsumeReset(CodexConsumeReset {
                             codex_program,
                             reset_id: reset.reset_id.clone(),
-                            idempotency: Idempotency(format!("energy:{}:{now}", reset.reset_id.0)),
+                            idempotency: Idempotency(format!("energy:{}", reset.reset_id.0)),
                         }))
                     });
                 Outcome::Failed(match consumed {
@@ -197,25 +190,13 @@ impl Nexus {
             (None, None) => Output::Refused(Refused::RuleRefused("no reading is held".into())),
         }
     }
-    /// Reads the provider now, unless it said to wait: levels the reading,
-    /// pushes a level change and sends its reminders. Only the schedule asks
-    /// for it.
+    /// Reads the provider now: levels the reading, pushes a level change and
+    /// sends its reminders. Only the schedule asks for it.
     fn read(&mut self, provider: Provider) -> Output {
-        let now = (self.now)();
-        if let Some((until, failure)) = self.withheld.get(&provider) {
-            if until.0 > now {
-                return self.recall(&provider, Some(failure.clone()));
-            }
-        }
         let reading = match self.attempt(Operation::Reading(provider.clone())) {
             Outcome::Read(reading) => reading,
             Outcome::Failed(Refused::ProviderDown(failure)) => {
-                if let Some(seconds) = &failure.retry_after.0 {
-                    let until = Instant(now.saturating_add(seconds.0));
-                    self.withheld
-                        .insert(provider.clone(), (until, failure.clone()));
-                }
-                return self.recall(&provider, Some(failure));
+                return self.recall(&provider, Some(failure))
             }
             other => return refused(other),
         };
@@ -330,8 +311,6 @@ fn serve(place: Place) -> std::io::Result<()> {
         memory,
         subscribers: Vec::new(),
         place: place.clone(),
-        withheld: HashMap::new(),
-        now: wall_now,
         turn_ends: TurnEndSubscription::Absent,
     }));
     // The schedule: every read Energy makes is its, on an event.
@@ -365,7 +344,7 @@ impl signal_energy_nexus::Answering for Public<'_> {
             other => Err(other),
         }
     }
-    /// The subscriber is kept once its answer is written.
+    /// The subscriber is kept as its answer is written, `serve_public`.
     fn subscribe(&self) -> Result<(), Output> {
         Ok(())
     }
@@ -391,11 +370,16 @@ fn serve_public(mut stream: UnixStream, nexus: &Mutex<Nexus>, events: &Unbounded
     let Ok(signal) = response.signalize() else {
         return;
     };
-    if stream.write_frame(signal.bytes()).is_err() || response != Output::Subscribed {
+    // A subscriber is told so under the lock that holds it: no change falls
+    // between.
+    let held = (response == Output::Subscribed).then(|| lock(nexus));
+    let written = stream.write_frame(signal.bytes());
+    let (Some(mut held), Ok(())) = (held, written) else {
         return;
-    }
+    };
     let subscriber = Arc::new(stream);
-    lock(nexus).subscribers.push(Arc::clone(&subscriber));
+    held.subscribers.push(Arc::clone(&subscriber));
+    drop(held);
     // It says nothing more: this returns when it goes.
     let _ = (&*subscriber).read(&mut [0]);
     let mut nexus = lock(nexus);
@@ -414,15 +398,14 @@ fn serve_meta(mut stream: UnixStream, nexus: &Mutex<Nexus>) {
     let response = {
         let mut nexus = lock(nexus);
         let mut candidate = nexus.memory.clone();
-        let configured =
-            candidate
-                .configure(set, Instant((nexus.now)()))
-                .and_then(|set| match nexus.commit(candidate) {
-                    Ok(()) => Ok(set),
-                    Err(refusal) => Err(ConfigureRefused::RuleRefused(format!(
-                        "memory not persisted: {refusal}"
-                    ))),
-                });
+        let configured = candidate.configure(set, Instant(now())).and_then(|set| {
+            match nexus.commit(candidate) {
+                Ok(()) => Ok(set),
+                Err(refusal) => Err(ConfigureRefused::RuleRefused(format!(
+                    "memory not persisted: {refusal}"
+                ))),
+            }
+        });
         configured.map_or_else(Output::ConfigureRefused, Output::Configured)
     };
     if let Ok(signal) = response.signalize() {
@@ -448,8 +431,8 @@ mod tests {
     use super::*;
     use signal_energy_nexus::{
         Allowed, At, ClaudeCredentials, CodexProgram, ContractMismatch, Duration, Expires,
-        HttpStatus, Minutes, Name, Percent, Reading, ResetId, Resets, RetryAfter, Seconds, Status,
-        Used, Window,
+        HttpStatus, Minutes, Name, Percent, Reading, ResetId, Resets, RetryAfter, Status, Used,
+        Window,
     };
 
     fn nexus(root: &std::path::Path) -> Nexus {
@@ -462,8 +445,6 @@ mod tests {
         Nexus {
             memory,
             subscribers: Vec::new(),
-            withheld: HashMap::new(),
-            now: wall_now,
             turn_ends: TurnEndSubscription::Held,
             place: Place {
                 name: energy_nexus_wire::PlaceName("test".into()),
@@ -480,7 +461,7 @@ mod tests {
             window_vector: vec![Window {
                 name: Name::Week,
                 used: Used(Percent(used)),
-                resets: Resets(Some(Instant(1_000))),
+                resets: Resets(Some(Instant(i64::MAX))),
                 duration: Duration(Minutes(10_080)),
             }],
             reset_vector_option: None,
@@ -503,16 +484,6 @@ mod tests {
             Admission::Admitted(memory) => memory,
             other => panic!("the committed file is current, got {other:?}"),
         }
-    }
-
-    thread_local! {
-        static NOW: std::cell::Cell<i64> = const { std::cell::Cell::new(0) };
-    }
-    fn fixed_now() -> i64 {
-        NOW.with(|now| now.get())
-    }
-    fn at(now: i64) {
-        NOW.with(|cell| cell.set(now));
     }
 
     /// The translator as the daemon meets it on the emission socket: it counts
@@ -654,21 +625,20 @@ mod tests {
         }
     }
 
-    fn refusal(status: i64, retry_after: Option<i64>) -> Failure {
+    fn refusal(status: i64) -> Failure {
         Failure {
             cause: Cause::Refused,
             status: Status(Some(HttpStatus(status))),
-            retry_after: RetryAfter(retry_after.map(Seconds)),
+            retry_after: RetryAfter(None),
         }
     }
-    fn down(status: i64, retry_after: Option<i64>) -> ExternalOutcome {
-        ExternalOutcome::ClaudeUsageObserved(Observation::Down(refusal(status, retry_after)))
+    fn down(status: i64) -> ExternalOutcome {
+        ExternalOutcome::ClaudeUsageObserved(Observation::Down(refusal(status)))
     }
 
     fn held_nexus(provider: Provider, used: i64, taken: i64) -> (Nexus, tempfile::TempDir) {
         let root = tempfile::tempdir().unwrap();
         let mut nexus = nexus(root.path());
-        nexus.now = fixed_now;
         let mut held = reading(used);
         held.provider = provider;
         held.at = At(Instant(taken));
@@ -681,16 +651,15 @@ mod tests {
 
     #[test]
     fn a_failed_reading_is_answered_with_the_reading_held_and_why() {
-        at(5_000);
         let (mut nexus, _root) = held_nexus(Provider::Claude, 10, 4_700);
         let translator = Translating::at(&nexus);
-        translator.answers(down(429, None));
+        translator.answers(down(429));
         let answer = nexus.read(Provider::Claude);
         let Output::Read(read) = answer else {
             panic!("the held reading answers, got {answer:?}");
         };
         assert_eq!(translator.calls(), 1, "the fresh reading was tried");
-        assert_eq!(read.failure_option, Some(refusal(429, None)));
+        assert_eq!(read.failure_option, Some(refusal(429)));
         assert_eq!(read.reading.provider, Provider::Claude);
         assert_eq!(
             read.reading.at.0,
@@ -732,86 +701,14 @@ mod tests {
 
     #[test]
     fn a_failed_reading_with_none_held_is_the_provider_down() {
-        at(5_000);
         let (mut nexus, _root) = held_nexus(Provider::Codex, 10, 4_700);
         let translator = Translating::at(&nexus);
-        translator.answers(down(500, None));
+        translator.answers(down(500));
         assert_eq!(
             nexus.read(Provider::Claude),
-            Output::Refused(Refused::ProviderDown(refusal(500, None))),
+            Output::Refused(Refused::ProviderDown(refusal(500))),
             "Codex is held, Claude is not"
         );
-    }
-
-    #[test]
-    fn a_provider_that_said_to_wait_is_not_read_before_it_said_and_is_after() {
-        at(1_000);
-        let (mut nexus, _root) = held_nexus(Provider::Claude, 10, 900);
-        let translator = Translating::at(&nexus);
-        translator.answers(down(429, Some(60)));
-        assert!(matches!(nexus.read(Provider::Claude), Output::Read(_)));
-        assert_eq!(translator.calls(), 1);
-        // not read again while the 60 seconds run, and answered from memory
-        for now in [1_001, 1_030, 1_059] {
-            at(now);
-            let answer = nexus.read(Provider::Claude);
-            assert!(
-                matches!(&answer, Output::Read(read) if read.reading.at.0 == Instant(900)
-                    && read.failure_option == Some(refusal(429, Some(60)))),
-                "{answer:?}"
-            );
-            assert_eq!(translator.calls(), 1, "not read at {now}");
-        }
-        // once it has passed, read again, and a reading taken is the answer
-        at(1_060);
-        let mut fresh = reading(55);
-        fresh.provider = Provider::Claude;
-        fresh.at = At(Instant(1_060));
-        translator.answers(ExternalOutcome::ClaudeUsageObserved(Observation::Observed(
-            fresh.clone(),
-        )));
-        let answer = nexus.read(Provider::Claude);
-        assert!(
-            matches!(&answer, Output::Read(read) if read.reading == fresh
-                && read.failure_option.is_none()),
-            "{answer:?}"
-        );
-        assert_eq!(
-            translator.calls(),
-            2,
-            "read once the retry-after had passed"
-        );
-        at(1_061);
-        let _ = nexus.read(Provider::Claude);
-        assert_eq!(translator.calls(), 3);
-    }
-
-    #[test]
-    fn a_failure_that_names_no_retry_after_is_read_again_at_the_next_question() {
-        at(1_000);
-        let (mut nexus, _root) = held_nexus(Provider::Claude, 10, 900);
-        let translator = Translating::at(&nexus);
-        translator.answers(down(500, None));
-        let _ = nexus.read(Provider::Claude);
-        let _ = nexus.read(Provider::Claude);
-        assert_eq!(translator.calls(), 2);
-    }
-
-    #[test]
-    fn a_provider_that_said_to_wait_holds_back_that_provider_only() {
-        at(1_000);
-        let (mut nexus, _root) = held_nexus(Provider::Claude, 10, 900);
-        let translator = Translating::at(&nexus);
-        translator.answers(down(429, Some(600)));
-        let _ = nexus.read(Provider::Claude);
-        let mut codex = reading(20);
-        codex.at = At(Instant(1_000));
-        translator.answers(ExternalOutcome::CodexRateLimitsObserved(
-            Observation::Observed(codex),
-        ));
-        let answer = nexus.read(Provider::Codex);
-        assert!(matches!(&answer, Output::Read(read) if read.reading.provider == Provider::Codex));
-        assert_eq!(translator.calls(), 2, "Codex was read while Claude waited");
     }
 
     fn used_by(memory: &Memory, provider: &Provider) -> Percent {

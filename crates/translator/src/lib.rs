@@ -174,7 +174,7 @@ impl AppServer {
             .current_dir(directory.path())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::inherit())
             .spawn()
             .map_err(|error| format!("{}: {error}", program.0))?;
         Ok(Self {

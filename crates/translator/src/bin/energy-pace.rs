@@ -45,7 +45,7 @@ fn when(read: &Read_Data) {
     match &read.turn_end_subscription {
         TurnEndSubscription::Held => {}
         TurnEndSubscription::Absent => {
-            println!("Flow is away: no turn end reaches Energy.")
+            println!("No turn end reaches Energy.")
         }
         TurnEndSubscription::Mismatched(mismatch) => println!(
             "Flow has refused Energy's turn-end subscription since {}, contract mismatch \
@@ -83,7 +83,7 @@ fn show(read: &Read_Data) {
             other => format!("{other:?}"),
         };
         println!(
-            "{spent}; target {target} expects {}% now, counted in useful hours; {standing:?}. \
+            "{spent}; target {target} expects {}% now, counted in useful hours; {standing}. \
              {} hours left, {} useful hours; {}% per useful hour from here.",
             pace.expected.0 .0,
             pace.hours_left.0 .0,
