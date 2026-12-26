@@ -66,21 +66,15 @@ fn retry_after_seconds(value: &str, now: i64) -> Option<i64> {
     if let Ok(seconds) = value.parse::<i64>() {
         return Some(seconds.max(0));
     }
-    time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc2822)
+    jiff::fmt::rfc2822::parse(value)
         .ok()
-        .map(|date| (date.unix_timestamp() - now).max(0))
+        .map(|date| (date.timestamp().as_second() - now).max(0))
 }
 /// The instant a window of Claude's resets, an RFC 3339 text.
 fn claude_reset(window: &Value) -> Result<Resets, String> {
-    let instant = |value: &Value| {
-        time::OffsetDateTime::parse(
-            value.as_str()?,
-            &time::format_description::well_known::Rfc3339,
-        )
-        .ok()
-    };
+    let instant = |value: &Value| value.as_str()?.parse::<jiff::Timestamp>().ok();
     let resets = optional(window, "resets_at", instant)?;
-    Ok(Resets(resets.map(|date| Instant(date.unix_timestamp()))))
+    Ok(Resets(resets.map(|date| Instant(date.as_second()))))
 }
 /// Claude says neither whether usage is allowed nor which resets there are.
 fn claude_document(value: &Value) -> Result<Reading, String> {

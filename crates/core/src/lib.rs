@@ -267,7 +267,7 @@ pub trait Configuring {
 }
 /// A refusal in words.
 fn rule(words: impl Into<String>) -> ConfigureRefused {
-    ConfigureRefused::RuleRefused(words.into())
+    ConfigureRefused(words.into())
 }
 /// A setting that is one of many: added once, and removed only when there.
 fn add<T: PartialEq>(held: &mut Vec<T>, value: T) {
@@ -302,23 +302,6 @@ impl Configuring for Memory {
             Set::RedeemExpiring(value) => next.redeem_expiring = RedeemExpiring(value),
             Set::RedeemUsedAtLeast(value) => next.redeem_used_at_least = RedeemUsedAtLeast(value),
             Set::Target(value) => {
-                // A target of more hours than the Week window lasts: refused
-                // by the Week window the held reading names (the bound stays
-                // the Week, though the target also paces FableWeek); with no
-                // reading held the target is accepted, and paced evenly in a
-                // window too short for it.
-                let week = self.latest(&value.provider).and_then(|latest| {
-                    latest
-                        .reading
-                        .window_vector
-                        .iter()
-                        .find(|window| window.name == Name::Week)
-                });
-                if let (Target::SpendBy(spend), Some(week)) = (&value.target, week) {
-                    if spend.hours.0 > week.duration.0 .0 / 60 {
-                        return Err(ConfigureRefused::TargetExceedsWeek(value));
-                    }
-                }
                 next.targets
                     .0
                     .retain(|known| known.provider != value.provider);

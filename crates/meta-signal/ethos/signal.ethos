@@ -4,8 +4,7 @@ Signal
 [ Configure.Set ]
 [ Configured.Set
   ConfigureRefused ]
-[ ConfigureRefused.[ TargetExceedsWeek.ProviderTarget       ; a target of more hours than the provider's Week window lasts
-                     RuleRefused.String ]                   ; any other rule a setting breaks, in words
+[ ConfigureRefused.String                                   ; the rule a setting breaks, in words
   Set.[ Threshold
         Reminder
         RemoveReminder.Reminder

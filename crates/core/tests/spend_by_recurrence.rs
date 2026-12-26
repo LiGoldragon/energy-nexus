@@ -1,12 +1,12 @@
 //! A `SpendBy` target is stated against the window's reset: so many hours
 //! before it, a percent of the window spent. It recurs with every reset. A
-//! target governs both week windows, Week and FableWeek, and its hours are
-//! bounded by the Week; the Session takes none, since the session is a ceiling
-//! on the rate of work and a Session spent out is a fault in the pace.
+//! target governs both week windows, Week and FableWeek; the Session takes
+//! none, since the session is a ceiling on the rate of work and a Session
+//! spent out is a fault in the pace.
 
-use energy_nexus_core::{Configuring, Memory, Pacing, Remembering, Validating};
+use energy_nexus_core::{Configuring, Memory, Pacing, Validating};
 use jiff::tz::TimeZone;
-use meta_signal_energy_nexus::{ConfigureRefused, Set};
+use meta_signal_energy_nexus::Set;
 use signal_energy_nexus::{
     Allowed, At, Duration, Hours, Instant, Minutes, Name, Percent, Provider, ProviderTarget,
     Reading, Resets, SpendBy_Data, Standing, Target, Used, Window,
@@ -242,62 +242,6 @@ fn a_session_spent_out_is_a_fault_in_the_pace() {
     // fault in the pace.
     assert_eq!(standing(Name::Week, 100), Standing::Over);
     assert_eq!(standing(Name::FableWeek, 100), Standing::Over);
-}
-
-#[test]
-fn a_target_of_more_hours_than_the_week_lasts_is_refused_by_the_held_reading() {
-    let mut memory = begun();
-    let target = |hours| {
-        Set::Target(ProviderTarget {
-            provider: Provider::Codex,
-            target: spend_by(hours, 100),
-        })
-    };
-    // No reading is held for Codex, so no Week is known: the target is accepted.
-    memory
-        .configure(target(1000), NOW)
-        .expect("no reading held, accepted");
-    memory.remember(reading(
-        &[
-            (Name::Session, 10 * WEEK, 300),
-            (Name::Week, 10 * WEEK, 10080),
-        ],
-        10,
-        10 * WEEK - 3600,
-    ));
-    let before = memory.configuration().clone();
-    let refused = ProviderTarget {
-        provider: Provider::Codex,
-        target: spend_by(169, 100),
-    };
-    assert_eq!(
-        memory.configure(target(169), NOW),
-        Err(ConfigureRefused::TargetExceedsWeek(refused)),
-        "169 hours exceed the 168-hour week"
-    );
-    assert_eq!(
-        memory.configuration(),
-        &before,
-        "a refused target changes nothing"
-    );
-    memory
-        .configure(target(168), NOW)
-        .expect("the whole week is the most");
-    // Claude's week is not Codex's reading: with none held for it, accepted.
-    memory
-        .configure(
-            Set::Target(ProviderTarget {
-                provider: Provider::Claude,
-                target: spend_by(1000, 100),
-            }),
-            NOW,
-        )
-        .expect("no Claude reading is held");
-    // A rule broken is the other refusal, in words.
-    assert!(matches!(
-        memory.configure(target(-1), NOW),
-        Err(ConfigureRefused::RuleRefused(_))
-    ));
 }
 
 #[test]

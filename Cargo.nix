@@ -390,30 +390,9 @@ rec {
         ];
 
       };
-      "deranged" = rec {
-        crateName = "deranged";
-        version = "0.5.9";
-        edition = "2024";
-        sha256 = "13nj445c8frp617vx84g1m5yp1gg63sg09gscbf907xdw8nfg7cy";
-        authors = [
-          "Jacob Pratt <jacob@jhpratt.dev>"
-        ];
-        features = {
-          "macros" = [ "dep:deranged-macros" ];
-          "num" = [ "dep:num-traits" ];
-          "powerfmt" = [ "dep:powerfmt" ];
-          "quickcheck" = [ "dep:quickcheck" "alloc" ];
-          "rand" = [ "rand08" "rand09" "rand010" ];
-          "rand010" = [ "dep:rand010" ];
-          "rand08" = [ "dep:rand08" ];
-          "rand09" = [ "dep:rand09" ];
-          "serde" = [ "dep:serde_core" ];
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
       "energy-nexus-core" = rec {
         crateName = "energy-nexus-core";
-        version = "0.13.0";
+        version = "0.13.1";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/core; };
         libName = "energy_nexus_core";
@@ -468,7 +447,7 @@ rec {
       };
       "energy-nexus-daemon" = rec {
         crateName = "energy-nexus-daemon";
-        version = "0.13.0";
+        version = "0.13.1";
         edition = "2021";
         crateBin = [
           {
@@ -524,7 +503,7 @@ rec {
       };
       "energy-nexus-emission" = rec {
         crateName = "energy-nexus-emission";
-        version = "0.13.0";
+        version = "0.13.1";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "energy_nexus_emission";
@@ -534,6 +513,13 @@ rec {
             packageId = "datom-codec";
             optional = true;
             features = [ "rkyv" ];
+          }
+          {
+            name = "jiff";
+            packageId = "jiff";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "std" "tz-system" "tzdb-bundle-always" ];
           }
           {
             name = "nexus";
@@ -577,12 +563,6 @@ rec {
             optional = true;
           }
           {
-            name = "time";
-            packageId = "time";
-            optional = true;
-            features = [ "parsing" ];
-          }
-          {
             name = "translator";
             packageId = "translator";
             optional = true;
@@ -599,13 +579,13 @@ rec {
         ];
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "signal-energy-nexus/datom" "signal-flow/datom" "translator-contract/datom" ];
-          "emit" = [ "datom" "dep:nexus" "dep:serde_json" "dep:tempfile" "dep:time" "dep:translator" "dep:ureq" ];
+          "emit" = [ "datom" "dep:jiff" "dep:nexus" "dep:serde_json" "dep:tempfile" "dep:translator" "dep:ureq" ];
         };
         resolvedDefaultFeatures = [ "datom" "emit" ];
       };
       "energy-nexus-translator" = rec {
         crateName = "energy-nexus-translator";
-        version = "0.13.0";
+        version = "0.13.1";
         edition = "2021";
         crateBin = [
           {
@@ -1417,7 +1397,7 @@ rec {
       };
       "meta-signal-energy-nexus" = rec {
         crateName = "meta-signal-energy-nexus";
-        version = "0.13.0";
+        version = "0.13.1";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_energy_nexus";
@@ -1602,17 +1582,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
-      "num-conv" = rec {
-        crateName = "num-conv";
-        version = "0.2.2";
-        edition = "2021";
-        sha256 = "0hg4f9bwmy7cwpxdkm165dmkfc8jhkkayci234jsmi5ssb33j5sj";
-        libName = "num_conv";
-        authors = [
-          "Jacob Pratt <jacob@jhpratt.dev>"
-        ];
-
-      };
       "once_cell" = rec {
         crateName = "once_cell";
         version = "1.21.4";
@@ -1687,20 +1656,6 @@ rec {
           "std" = [ "alloc" ];
         };
         resolvedDefaultFeatures = [ "alloc" ];
-      };
-      "powerfmt" = rec {
-        crateName = "powerfmt";
-        version = "0.2.1";
-        edition = "2021";
-        sha256 = "0n293rvnpisjmxdqhq6zmrvcdql7j1c4zrcy5053vrv5x6wr8qsa";
-        authors = [
-          "Jacob Pratt <jacob@jhpratt.dev>"
-        ];
-        features = {
-          "default" = [ "std" "macros" ];
-          "macros" = [ "dep:powerfmt-macros" ];
-          "std" = [ "alloc" ];
-        };
       };
       "prettyplease" = rec {
         crateName = "prettyplease";
@@ -2608,7 +2563,7 @@ rec {
       };
       "signal-energy-nexus" = rec {
         crateName = "signal-energy-nexus";
-        version = "0.13.0";
+        version = "0.13.1";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_energy_nexus";
@@ -2658,8 +2613,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/flow";
-          rev = "3f00b1e76847c0168ddaea91d096271a20a74677";
-          sha256 = "10c9n8slvbkj5r1vp5zv9dlaazyvzqfbal5kyxyhswj6g1cwzwjr";
+          rev = "6421b8356c382335bd3cd937690d3586ab0d722c";
+          sha256 = "0sd110lp6m1cxnl8fwb47qx6nr3lsfyl3q4w7hyiylyla6bycjd9";
         };
         libName = "signal_flow";
         dependencies = [
@@ -2910,114 +2865,6 @@ rec {
           }
         ];
 
-      };
-      "time" = rec {
-        crateName = "time";
-        version = "0.3.55";
-        edition = "2024";
-        sha256 = "0d6iyws47z50zlksf5m3cflxvjrcgfhjglhn112gmpahxjappf6d";
-        authors = [
-          "Jacob Pratt <open-source@jhpratt.dev>"
-          "Time contributors"
-        ];
-        dependencies = [
-          {
-            name = "deranged";
-            packageId = "deranged";
-          }
-          {
-            name = "num-conv";
-            packageId = "num-conv";
-          }
-          {
-            name = "powerfmt";
-            packageId = "powerfmt";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "serde_core";
-            packageId = "serde_core";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "time-core";
-            packageId = "time-core";
-          }
-          {
-            name = "time-macros";
-            packageId = "time-macros";
-            optional = true;
-          }
-        ];
-        devDependencies = [
-          {
-            name = "num-conv";
-            packageId = "num-conv";
-          }
-          {
-            name = "time-macros";
-            packageId = "time-macros";
-          }
-        ];
-        features = {
-          "alloc" = [ "serde_core?/alloc" ];
-          "default" = [ "std" ];
-          "formatting" = [ "std" "time-macros?/formatting" ];
-          "large-dates" = [ "time-core/large-dates" "time-macros?/large-dates" ];
-          "local-offset" = [ "std" "dep:libc" "dep:num_threads" ];
-          "macros" = [ "dep:time-macros" ];
-          "parsing" = [ "time-macros?/parsing" ];
-          "quickcheck" = [ "dep:quickcheck" "alloc" "deranged/quickcheck" ];
-          "rand" = [ "rand08" "rand09" "rand010" ];
-          "rand010" = [ "dep:rand010" "deranged/rand010" ];
-          "rand08" = [ "dep:rand08" "deranged/rand08" ];
-          "rand09" = [ "dep:rand09" "deranged/rand09" ];
-          "serde" = [ "dep:serde_core" "time-macros?/serde" "deranged/serde" ];
-          "serde-human-readable" = [ "serde" "formatting" "parsing" ];
-          "serde-well-known" = [ "serde" "formatting" "parsing" ];
-          "std" = [ "alloc" ];
-          "wasm-bindgen" = [ "dep:js-sys" ];
-        };
-        resolvedDefaultFeatures = [ "alloc" "default" "parsing" "std" ];
-      };
-      "time-core" = rec {
-        crateName = "time-core";
-        version = "0.1.9";
-        edition = "2024";
-        sha256 = "028ix0ax7ixp1h1k5zsqwgw85w6y1q32irslma7ci6ddd5kr074y";
-        libName = "time_core";
-        authors = [
-          "Jacob Pratt <open-source@jhpratt.dev>"
-          "Time contributors"
-        ];
-        features = {
-        };
-      };
-      "time-macros" = rec {
-        crateName = "time-macros";
-        version = "0.2.32";
-        edition = "2024";
-        sha256 = "11gdd3b81mj8i0h114qfjjzm8j2rz2mhr9byr0ksjbldli196s3y";
-        procMacro = true;
-        libName = "time_macros";
-        authors = [
-          "Jacob Pratt <open-source@jhpratt.dev>"
-          "Time contributors"
-        ];
-        dependencies = [
-          {
-            name = "num-conv";
-            packageId = "num-conv";
-          }
-          {
-            name = "time-core";
-            packageId = "time-core";
-          }
-        ];
-        features = {
-        };
-        resolvedDefaultFeatures = [ "parsing" ];
       };
       "tinyvec" = rec {
         crateName = "tinyvec";

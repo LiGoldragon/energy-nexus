@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.13.0"
+version = "0.13.1"
 edition = "2021"
 rust-version = "1.89"
 
@@ -14,7 +14,7 @@ energy-nexus-core = { path = "crates/core" }
 energy-nexus-emission = { path = "crates/emission" }
 
 # Flow's train: what the Flow Nexus speaks, and the translator both stand on.
-signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "3f00b1e76847c0168ddaea91d096271a20a74677" }
+signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "6421b8356c382335bd3cd937690d3586ab0d722c" }
 translator = { git = "https://github.com/LiGoldragon/translator", rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722" }
 translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722" }
 nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }

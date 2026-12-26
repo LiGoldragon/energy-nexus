@@ -197,7 +197,7 @@ impl Nexus {
         let configured = memory.configure(set, Instant(now())).and_then(|set| {
             self.hold(memory)
                 .map(|()| set)
-                .map_err(meta::ConfigureRefused::RuleRefused)
+                .map_err(meta::ConfigureRefused)
         });
         configured.map_or_else(meta::Output::ConfigureRefused, meta::Output::Configured)
     }

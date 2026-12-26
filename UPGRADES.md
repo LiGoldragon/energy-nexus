@@ -1,5 +1,16 @@
 # Upgrades
 
+## 0.13.1 — On Flow's contract of now
+
+It speaks the contract of Flow `6421b835`, where a message Flow could not
+begin is `Unbegun`. Memory is that of 0.13.0; both programs change together.
+
+- `ConfigureRefused.TargetExceedsWeek` is out: a target of more hours than
+  the week is taken, and paced as Even. `ConfigureRefused` is now the words
+  of the rule, with no `RuleRefused` before them.
+- After a mistake in `programs.datom`, `energy-compile` says `File exists`:
+  take `matrix.signal` away by hand, then run it again.
+
 ## 0.13.0 — Beside Flow 1.6.0, on the shared translator
 
 No turn end is read any more. A question always reads its provider, a redeem

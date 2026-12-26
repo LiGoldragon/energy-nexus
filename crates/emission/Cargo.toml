@@ -8,10 +8,11 @@ description = "What the Energy Nexus wants done in the world, and how each ended
 # Making the calls is the translator's alone, under `emit`.
 [features]
 datom = ["dep:datom-codec", "dep:protos", "signal/datom", "signal-energy-nexus/datom", "signal-flow/datom", "translator-contract/datom"]
-emit = ["datom", "dep:nexus", "dep:serde_json", "dep:tempfile", "dep:time", "dep:translator", "dep:ureq"]
+emit = ["datom", "dep:jiff", "dep:nexus", "dep:serde_json", "dep:tempfile", "dep:translator", "dep:ureq"]
 
 [dependencies]
 datom-codec = { workspace = true, optional = true }
+jiff = { workspace = true, optional = true }
 nexus = { workspace = true, optional = true }
 protos = { workspace = true, optional = true }
 rkyv.workspace = true
@@ -20,7 +21,6 @@ signal.workspace = true
 signal-energy-nexus.workspace = true
 signal-flow.workspace = true
 tempfile = { version = "3", optional = true }
-time = { version = "0.3", features = ["parsing"], optional = true }
 translator = { workspace = true, optional = true }
 translator-contract.workspace = true
 ureq = { version = "3", optional = true }
