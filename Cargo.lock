@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-core"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "datom-codec",
  "jiff",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-daemon"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "energy-nexus-core",
  "energy-nexus-emission",
@@ -131,7 +131,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-emission"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "datom-codec",
  "jiff",
@@ -150,7 +150,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-translator"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "datom-codec",
  "energy-nexus-core",
@@ -387,7 +387,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "meta-signal-energy-nexus"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "datom-codec",
  "protos",
@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "signal-energy-nexus"
-version = "0.14.0"
+version = "0.14.1"
 dependencies = [
  "datom-codec",
  "protos",

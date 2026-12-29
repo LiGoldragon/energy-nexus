@@ -1,5 +1,5 @@
-//! What the Energy Nexus remembers, generated from `ethos/matrix.ethos`, what
-//! it attempts, from `ethos/operation.ethos`, and its rules.
+//! What the Energy Nexus remembers, generated from `logos/matrix.logos`, what
+//! it attempts, from `logos/operation.logos`, and its rules.
 
 #[rustfmt::skip]
 #[path = "generated/matrix.rs"]

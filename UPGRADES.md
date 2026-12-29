@@ -4,6 +4,13 @@ A level crossed between two questions is told to nobody unless a scheduled
 window-reset reading sees it. Pushed quota/usage events (primary-k5q9) are
 one way to see those crossings; they are not implemented here.
 
+## 0.14.1 — Logos
+
+Energy's declarations, generated-code check and generator configuration
+move from Ethos to Logos, with Logos Zero 55.0.0. The Rust API, ordinary
+and meta contracts, archive layout and Flow/Translator pins do not change
+from 0.14.0.
+
 ## 0.14.0 — History and Flow 1.10.5
 
 The Matrix keeps changes in accepted readings in order, including changes

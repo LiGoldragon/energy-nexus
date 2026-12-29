@@ -1,5 +1,5 @@
-//! The Energy Nexus's ordinary contract, generated from `ethos/signal.ethos`,
-//! and its vocabulary, from `ethos/library.ethos`.
+//! The Energy Nexus's ordinary contract, generated from `logos/signal.logos`,
+//! and its vocabulary, from `logos/library.logos`.
 
 #[rustfmt::skip]
 #[path = "generated/library.rs"]
