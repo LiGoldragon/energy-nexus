@@ -37,10 +37,11 @@ unit requirements, and settings. No unit or running program is changed here.
 The 0.13.1 wire shape `ConfigureRefused.String` remains; unlike the
 Vision's named refusal cases, it gives the setting rule's words.
 
-This release stays on `logos-energy-nexus`. Main (0.9.20) remains the
-matched package for the older Flow 0.104.3 greeting and its existing
-archive, with Ethos Zero 36.0.0; this branch drops that greeting and is not
-an in-place archive upgrade.
+This release is on main. The former main, 0.9.20 (`416befc`), is kept on
+the branch `release/0.9`: it remains the matched package for the older Flow
+0.104.3 greeting and its existing archive, with Ethos Zero 36.0.0, and is
+what a Home that has not switched pins. The present one drops that greeting
+and is not an in-place archive upgrade.
 
 The standalone `signal-energy-nexus` and `meta-signal-energy-nexus` mains
 stay at 0.11.1 for that older runtime; the current contracts are in this
