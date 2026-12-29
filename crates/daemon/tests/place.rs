@@ -8,12 +8,12 @@ use std::thread;
 use std::time::{Duration as Wait, UNIX_EPOCH};
 
 use energy_nexus_core::{
-    Configuration, Memory, RedeemExpiring, RedeemUsedAtLeast, Schedule, Targets,
+    Configuration, History, Memory, RedeemExpiring, RedeemUsedAtLeast, Schedule, Targets,
 };
 use energy_nexus_emission::{Consumption, Delivery, Emission, Outcome};
 use nexus::Unobserved;
 use signal_energy_nexus::*;
-use translator_contract::{Resting, Speaking, MATRIX};
+use translator_contract::{Archive, Resting, Speaking, MATRIX};
 
 /// A second or two for what comes by itself.
 const SOON: Wait = Wait::from_secs(5);
@@ -42,6 +42,7 @@ fn reading(used: i64, resets: i64) -> Reading {
 
 struct Place {
     directory: tempfile::TempDir,
+    archive: Archive,
     nexus: Child,
     /// What the translator says a provider gives, and what it was asked.
     gives: Arc<Mutex<Result<Reading, Failure>>>,
@@ -62,6 +63,7 @@ impl Place {
         });
         let memory = Memory {
             latest_vector: vec![],
+            history: History(vec![]),
             configuration: Configuration {
                 threshold_vector: vec![Threshold {
                     level: Level::Plenty,
@@ -82,9 +84,8 @@ impl Place {
             },
         };
         let archive = directory.path().join(MATRIX.0);
-        translator_contract::Archive(archive.to_str().unwrap().to_owned().leak())
-            .write(&memory)
-            .unwrap();
+        let archive = Archive(archive.to_str().unwrap().to_owned().leak());
+        archive.write(&memory).unwrap();
         let listener = UnixListener::bind(directory.path().join("translator")).unwrap();
         let gives = Arc::new(Mutex::new(gives));
         let (told, emitted) = channel();
@@ -109,6 +110,7 @@ impl Place {
         let nexus = Self::start(directory.path());
         Self {
             directory,
+            archive,
             nexus,
             gives,
             emitted,
@@ -119,6 +121,13 @@ impl Place {
             .current_dir(directory)
             .spawn()
             .unwrap()
+    }
+    fn stop(&mut self) {
+        self.nexus.kill().unwrap();
+        self.nexus.wait().unwrap();
+        for socket in ["nexus", "nexus-meta"] {
+            std::fs::remove_file(self.directory.path().join(socket)).unwrap();
+        }
     }
     fn give(&self, given: Result<Reading, Failure>) {
         *self.gives.lock().unwrap() = given;
@@ -170,21 +179,36 @@ fn a_question_always_reads_and_a_change_is_told() {
 }
 
 #[test]
-fn a_failed_reading_is_answered_with_the_one_held_and_why() {
+fn history_survives_restart_and_a_failed_read_does_not_add_to_it() {
     let failure = failed(Cause::Unreached("no way".into()));
-    let place = Place::new(Err(failure.clone()));
+    let mut place = Place::new(Err(failure.clone()));
     assert_eq!(
         place.ask(Input::Read(Provider::Codex)),
         Output::Refused(Refused::ProviderDown(failure.clone()))
     );
-    let held = reading(10, now() + 600);
-    place.give(Ok(held.clone()));
-    place.ask(Input::Read(Provider::Codex));
+    let history = [reading(10, now() + 600), reading(11, now() + 600)];
+    let latest = Reading {
+        at: At(Instant(history[1].at.0 .0 + 1)),
+        ..history[1].clone()
+    };
+    for reading in history.iter().chain([&latest]) {
+        place.give(Ok(reading.clone()));
+        let Output::Read(read) = place.ask(Input::Read(Provider::Codex)) else {
+            panic!("a Read")
+        };
+        assert_eq!(&read.reading, reading);
+        assert_eq!(read.failure_option, None);
+    }
+    assert_eq!(place.archive.read::<Memory>().unwrap().history.0, history);
+    place.stop();
     place.give(Err(failure.clone()));
+    place.nexus = Place::start(place.directory.path());
     let Output::Read(read) = place.ask(Input::Read(Provider::Codex)) else {
         panic!("a Read")
     };
-    assert_eq!((read.reading, read.failure_option), (held, Some(failure)));
+    assert_eq!(read.reading, latest);
+    assert_eq!(read.failure_option, Some(failure));
+    assert_eq!(place.archive.read::<Memory>().unwrap().history.0, history);
 }
 
 #[test]
@@ -196,11 +220,7 @@ fn a_reset_is_read_with_nobody_asking_and_after_a_start() {
     place.give(Ok(reading(10, resets)));
     assert_eq!(place.next(), Ok(Emission::CodexRateLimits), "at the reset");
     // Stopped before the next reset, and started after it.
-    place.nexus.kill().unwrap();
-    place.nexus.wait().unwrap();
-    for socket in ["nexus", "nexus-meta"] {
-        std::fs::remove_file(place.directory.path().join(socket)).unwrap();
-    }
+    place.stop();
     while now() <= resets {
         thread::sleep(Wait::from_millis(100));
     }

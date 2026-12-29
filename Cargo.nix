@@ -392,7 +392,7 @@ rec {
       };
       "energy-nexus-core" = rec {
         crateName = "energy-nexus-core";
-        version = "0.13.1";
+        version = "0.14.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/core; };
         libName = "energy_nexus_core";
@@ -447,7 +447,7 @@ rec {
       };
       "energy-nexus-daemon" = rec {
         crateName = "energy-nexus-daemon";
-        version = "0.13.1";
+        version = "0.14.0";
         edition = "2021";
         crateBin = [
           {
@@ -503,7 +503,7 @@ rec {
       };
       "energy-nexus-emission" = rec {
         crateName = "energy-nexus-emission";
-        version = "0.13.1";
+        version = "0.14.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "energy_nexus_emission";
@@ -585,7 +585,7 @@ rec {
       };
       "energy-nexus-translator" = rec {
         crateName = "energy-nexus-translator";
-        version = "0.13.1";
+        version = "0.14.0";
         edition = "2021";
         crateBin = [
           {
@@ -1397,7 +1397,7 @@ rec {
       };
       "meta-signal-energy-nexus" = rec {
         crateName = "meta-signal-energy-nexus";
-        version = "0.13.1";
+        version = "0.14.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_energy_nexus";
@@ -2563,7 +2563,7 @@ rec {
       };
       "signal-energy-nexus" = rec {
         crateName = "signal-energy-nexus";
-        version = "0.13.1";
+        version = "0.14.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_energy_nexus";
@@ -2608,13 +2608,13 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.6.0";
+        version = "1.10.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/flow";
-          rev = "6421b8356c382335bd3cd937690d3586ab0d722c";
-          sha256 = "0sd110lp6m1cxnl8fwb47qx6nr3lsfyl3q4w7hyiylyla6bycjd9";
+          rev = "af54f9b8950dd22b724bde5c692159eef1f0b538";
+          sha256 = "031xgr33b7lx20ninrl1f69r86r7ssq1hx6y8lcapclrwa46ggl5";
         };
         libName = "signal_flow";
         dependencies = [

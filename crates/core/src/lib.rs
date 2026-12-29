@@ -237,9 +237,17 @@ pub trait Remembering {
 impl Remembering for Memory {
     fn remember(&mut self, reading: Reading) -> LevelChange {
         let level = reading.level(&self.configuration);
-        let old = self
-            .latest(&reading.provider)
-            .map(|latest| latest.level.clone());
+        let previous = self.latest(&reading.provider);
+        let changed = previous.is_none_or(|latest| {
+            let held = &latest.reading;
+            held.allowed != reading.allowed
+                || held.window_vector != reading.window_vector
+                || held.reset_vector_option != reading.reset_vector_option
+        });
+        let old = previous.map(|latest| latest.level.clone());
+        if changed {
+            self.history.0.push(reading.clone());
+        }
         self.latest_vector
             .retain(|latest| latest.provider != reading.provider);
         let latest = Latest {

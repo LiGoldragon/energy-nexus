@@ -1,8 +1,9 @@
 ; What the Energy Nexus remembers, matrix.signal in its place, and decides by.
 Matrix
 [ :signal_energy_nexus:[ Provider Reading Level Threshold Reminder Minutes Percent ProviderTarget Span Override Baseline TimeZone ] ]
-[ Memory.{ ⟦ Latest ⟧ Configuration }
+[ Memory.{ ⟦ Latest ⟧ History Configuration }
   Latest.{ Provider Reading Level }                        ; the latest reading of one provider, and its level
+  History.⟦ Reading ⟧                                      ; the accepted changes of provider readings, in the order taken
   Configuration.{ ⟦ Threshold ⟧
                   ⟦ Reminder ⟧
                   RedeemExpiring.Minutes                   ; a reset this near its end may be redeemed,

@@ -1,5 +1,48 @@
 # Upgrades
 
+A level crossed between two questions is told to nobody unless a scheduled
+window-reset reading sees it. Pushed quota/usage events (primary-k5q9) are
+one way to see those crossings; they are not implemented here.
+
+## 0.14.0 — History and Flow 1.10.5
+
+The Matrix keeps changes in accepted readings in order, including changes
+that do not move the level. For each provider, a reading equal to its latest
+one apart from the time updates Latest but adds no history entry. A reading
+of another provider does not change that comparison. A failed read also
+adds no entry. There is no new client request. Each Memory write includes
+the history, so the archive and the cost of writing it increase as reading
+changes accumulate.
+
+The layout of `matrix.signal` changes. Keep the old archive and create the
+new one in a fresh place from `matrix.datom` and `programs.datom`. In
+`matrix.datom`, History is a vector between the latest readings and the
+settings (use `[]` when starting without history). Neither a 0.13 archive
+nor the old `energy.rkyv` is upgraded in place. Keep the old program and its
+unchanged state together for return.
+
+The daemon, translator and clients change together. Energy now uses the
+ordinary contract of Flow 1.10.5, including the updated refusal types; use
+that Flow revision for reminders. Both Energy contracts are taken from this
+workspace. For the from-main change, see 0.13.0 for the new sockets, command,
+unit requirements, and settings. No unit or running program is changed here.
+
+The 0.13.1 wire shape `ConfigureRefused.String` remains; unlike the
+Vision's named refusal cases, it gives the setting rule's words.
+
+This release stays on `logos-energy-nexus`. Main (0.9.20) remains the
+matched package for the older Flow 0.104.3 greeting and its existing
+archive, with Ethos Zero 36.0.0; this branch drops that greeting and is not
+an in-place archive upgrade.
+
+The standalone `signal-energy-nexus` and `meta-signal-energy-nexus` mains
+stay at 0.11.1 for that older runtime; the current contracts are in this
+workspace. Both repositories' `night/energy-less` branches (0.12.0) were
+for the intermediate 0.10.x runtime, before both contracts moved inside.
+Both `ethos-adoption-1b1fb0` branches (0.11.2) were incomplete turnover
+drafts that stayed with the retired external-contract path. Neither pair
+is adopted; no branch is deleted.
+
 ## 0.13.1 — On Flow's contract of now
 
 It speaks the contract of Flow `6421b835`, where a message Flow could not

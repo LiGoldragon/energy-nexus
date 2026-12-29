@@ -1,8 +1,17 @@
 # Energy Nexus
 
-Energy Nexus reads what Claude and Codex say of their usage, levels it, keeps the latest reading of each, says how that use stands against its target, pushes a change of level, sends reminders through Flow, and redeems a Codex reset by a rule.
+A level crossed between two questions is told to nobody unless a scheduled
+window-reset reading sees it. Pushed quota/usage events (primary-k5q9) are
+one way to see those crossings; this branch does not implement them.
+
+Energy Nexus reads what Claude and Codex say of their usage, levels it, keeps the latest reading of each and the ordered history, says how that use stands against its target, pushes a change of level, sends reminders through Flow, and redeems a Codex reset by a rule.
 
 A provider is read when somebody asks (`Read`, and before a `Redeem`), and one second after a window that a held reading names has reset, across a suspend and a restart. Nothing else is read, so a level is found then, and a reminder sent then.
+
+The history keeps changes in reading content. A reading equal to the latest
+one for that provider, apart from its time, updates the Latest reading's time
+without appending to the history. Readings of another provider in between do
+not affect this comparison.
 
 ## In its place
 
@@ -10,7 +19,7 @@ Both programs run in one directory, their place, and take no argument:
 
 | in the place | whose | what it is |
 |---|---|---|
-| `matrix.signal` | `energy-nexus-daemon` | the latest readings and the settings |
+| `matrix.signal` | `energy-nexus-daemon` | the latest readings, reading history and settings |
 | `programs.signal` | `energy-translator` | Codex's program, where Claude is asked and its credentials, Flow's socket, and how long a call waits; read at each call |
 | `nexus`, `nexus-meta` | `energy-nexus-daemon` | sockets, in signal |
 | `translator`, `translator-meta`, `tuning` | `energy-translator` | sockets, in datoms |
@@ -43,7 +52,7 @@ The reading, the pace of each window whose reset the provider names, and why the
 
 The reset redeemed is the available one that expires soonest, when Codex refuses usage, or when it expires within the configured minutes and the week is used as much as configured. One reset has one idempotency key.
 
-A reminder is one `Send` of a Notice, said to the socket of Flow. How it ended is a `Delivery`: `Sent`, `Untaken` with what Flow answered, or `Unanswered` with why. One that did not reach Flow is in the journal, and is not sent again.
+A reminder is one `Send` of a Notice, said to the socket of Flow. How it ended is a `Delivery`: `Sent` means Flow accepted it, not that the recipient read it; `Untaken` gives what Flow answered instead, and `Unanswered` says why there was no answer. One that Flow did not take is in the journal, and is not sent again.
 
 `DESIGN.md` has how the pace is counted.
 

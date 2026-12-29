@@ -104,6 +104,7 @@ mod tests {
         for (answer, delivery) in [
             ("Sent.k7p2", "Sent"),
             ("Down.{ Code NexusCore }", "Untaken.Down.{ Code NexusCore }"),
+            ("Refused.Untuned", "Untaken.Refused.Untuned"),
         ] {
             let listener = listener.try_clone().unwrap();
             let flow = std::thread::spawn(move || {

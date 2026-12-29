@@ -60,13 +60,29 @@ fn a_provider_that_says_nothing_of_it_is_not_out() {
     assert_eq!(silent.level(&begun().configuration), Level::Low)
 }
 #[test]
-fn only_the_latest_reading_is_remembered() {
+fn history_keeps_changes_per_provider_and_latest_keeps_the_new_time() {
     let mut memory = begun();
-    memory.remember(reading(true, 10));
-    let change = memory.remember(reading(true, 90));
+    let first = reading(true, 10);
+    let claude = Reading {
+        provider: Provider::Claude,
+        ..first.clone()
+    };
+    let duplicate = Reading {
+        at: At(Instant(101)),
+        ..first.clone()
+    };
+    let last = reading(true, 90);
+    memory.remember(first.clone());
+    memory.remember(claude.clone());
+    memory.remember(duplicate.clone());
+    assert_eq!(memory.latest(&Provider::Codex).unwrap().reading, duplicate);
+    let change = memory.remember(last.clone());
     assert_eq!(change.old.0, Some(Level::Plenty));
-    assert_eq!(memory.latest_vector.len(), 1);
-    assert_eq!(memory.latest(&Provider::Codex).unwrap().level, Level::Low)
+    assert_eq!(memory.latest_vector.len(), 2);
+    let latest = memory.latest(&Provider::Codex).unwrap();
+    assert_eq!(latest.level, Level::Low);
+    assert_eq!(latest.reading, last);
+    assert_eq!(memory.history.0, [first, claude, last]);
 }
 #[test]
 fn a_redeem_spends_the_available_reset_soonest_to_expire() {
