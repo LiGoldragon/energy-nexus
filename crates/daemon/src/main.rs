@@ -384,16 +384,6 @@ impl Reads for Daemon {
         .await
         .unwrap_or(down)
     }
-    async fn recall(&self, provider: Provider) -> Output {
-        let nexus = Arc::clone(&self.0);
-        let down = Output::Refused(Refused::ProviderDown(provider.clone()));
-        tokio::task::spawn_blocking(move || match nexus.lock() {
-            Ok(nexus) => nexus.recall(provider),
-            Err(_) => Output::Refused(Refused::ProviderDown(provider)),
-        })
-        .await
-        .unwrap_or(down)
-    }
 }
 /// Holds Flow's turn ends open through the translator, `TurnEnds`, and
 /// hands each to the schedule. Flow going does not end it: the translator
@@ -568,8 +558,7 @@ struct Public<'a> {
     events: &'a tokio::sync::mpsc::UnboundedSender<Event>,
 }
 impl signal_energy_nexus::Answering for Public<'_> {
-    /// The question: answered by the schedule, which reads first when the
-    /// latest reading is older than the last turn end on the provider.
+    /// A question starts a provider read or joins the one in flight.
     fn read(&self, provider: &Provider) -> Result<Read_Data, Output> {
         match schedule::ask(self.events, provider.clone()) {
             Output::Read(read) => Ok(read),

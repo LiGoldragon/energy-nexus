@@ -1,5 +1,10 @@
 # Upgrades
 
+## 0.9.21 — Read usage on request without a Flow turn end
+
+Questions for the same provider share an in-flight read. Failure preserves
+the held reading and its timestamp. No settings, wire or Memory change.
+
 ## 0.9.20 — Restore turn-end reads on Flow 0.104.3
 
 The translator greets Flow's ordinary Signal 0.91.0 at the running

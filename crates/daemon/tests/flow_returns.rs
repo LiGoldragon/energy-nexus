@@ -1,6 +1,6 @@
 //! Flow goes and comes back while Energy runs. The daemon (the real binary)
 //! and the translator keep running when Flow's subscription closes; the
-//! daemon answers from memory and reads nothing while Flow is absent; when
+//! daemon still reads on request while Flow is absent; when
 //! Flow's socket appears again the translator subscribes once, and the new
 //! opening reads the provider whose reading is older than its last turn
 //! end, as the first opening did. A fake Flow plays both Flows, placing its
@@ -199,13 +199,29 @@ fn flow_going_leaves_energy_running_and_its_return_resubscribes_once_and_reads_w
     drop(first);
     std::fs::remove_file(&socket).unwrap();
 
-    // Energy runs on: asked, the daemon answers from memory and reads
-    // nothing, since no turn end is newer than its reading.
-    match ask(&place, Input::Read(Provider::Codex)) {
-        Output::Read(read) => assert_eq!(read.reading, read_first),
-        other => panic!("answered from memory, got {other:?}"),
+    // Changed precedes completion. A question may join the opening read;
+    // wait for its answer before measuring a separate question. Rotate the
+    // fake's log so this barrier still gives 8% and no level change.
+    std::fs::rename(&log, directory.path().join("opening.log")).unwrap();
+    assert!(matches!(ask(&place, Input::Read(Provider::Codex)),
+        Output::Read(read) if read.reading.window_vector[0].used == read_first.window_vector[0].used));
+    if log.exists() {
+        assert_eq!(reads(&log), 1);
+        std::fs::rename(&log, directory.path().join("barrier.log")).unwrap();
     }
-    assert_eq!(reads(&log), 1, "no read while Flow is absent");
+
+    // One fresh read without Flow. The fake gives 8% again, then 97% on return.
+    match ask(&place, Input::Read(Provider::Codex)) {
+        Output::Read(read) => {
+            assert_eq!(
+                read.reading.window_vector[0].used,
+                read_first.window_vector[0].used
+            );
+            assert!(read.reading.at.0 .0 >= read_first.at.0 .0);
+        }
+        other => panic!("expected a provider reading, got {other:?}"),
+    }
+    assert_eq!(reads(&log), 1, "one read while Flow is absent");
     assert!(daemon.is_running(), "the daemon runs");
 
     // Flow comes back. The translator subscribes on its socket's

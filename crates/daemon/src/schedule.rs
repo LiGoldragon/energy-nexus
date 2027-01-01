@@ -10,9 +10,8 @@
 //!   once when it fires. A newer reading replaces the alarm. The alarm is on
 //!   the wall clock, absolute, so a suspend or a clock step does not make it
 //!   late: it fires at the instant, or at once on waking when that has passed.
-//! - A question: `Read.Provider` is answered from memory, unless the latest
-//!   reading is older than the last turn end on the provider (or there is
-//!   none), when it is read first.
+//! - A question: `Read.Provider` starts a read or joins the one in flight,
+//!   even when no turn has ended since the last reading.
 //!
 //! A read that fails answers with the reading held, and the schedule takes
 //! only a reading newer than the one it knows: the held one moves nothing, so
@@ -44,12 +43,10 @@ pub enum Event {
     WindowReset(Provider),
 }
 
-/// The reads the schedule asks for, and the answers from memory.
+/// The reads the schedule asks for.
 pub trait Reads: Clone + Send + Sync + 'static {
     /// One read of the provider: `Read` with the reading, or `Refused`.
     fn read(&self, provider: Provider) -> impl Future<Output = Output> + Send;
-    /// The latest reading in memory, answered as a `Read`.
-    fn recall(&self, provider: Provider) -> impl Future<Output = Output> + Send;
 }
 
 /// Wall time in Unix seconds, which readings and turn ends are stamped in,
@@ -253,18 +250,9 @@ impl<R: Reads, C: Clock> Schedule<R, C> {
             }
             Event::Question(provider, answer) => {
                 let track = self.track(&provider);
-                if track.in_flight {
-                    // Answered by the read in flight, or by the follow-up a
-                    // later turn end owes.
-                    track.waiting.push(answer);
-                } else if track.stale() {
-                    track.waiting.push(answer);
+                track.waiting.push(answer);
+                if !track.in_flight {
                     self.start(provider);
-                } else {
-                    let reads = self.reads.clone();
-                    tokio::spawn(async move {
-                        let _ = answer.send(reads.recall(provider).await);
-                    });
                 }
             }
             Event::Finished(provider, response) => {
@@ -505,6 +493,17 @@ mod tests {
             latest.retain(|known| known.provider != reading.provider);
             latest.push(reading);
         }
+        fn recall(&self, provider: Provider) -> Output {
+            let latest = self.latest.lock().unwrap();
+            match latest.iter().find(|known| known.provider == provider) {
+                Some(reading) => Output::Read(Read_Data {
+                    reading: reading.clone(),
+                    pace_vector: Vec::new(),
+                    turn_end_subscription: signal_energy_nexus::TurnEndSubscription::Held,
+                }),
+                None => Output::Refused(Refused::ProviderDown(provider)),
+            }
+        }
     }
     impl Reads for Provided {
         async fn read(&self, provider: Provider) -> Output {
@@ -519,7 +518,7 @@ mod tests {
                 return Output::Refused(Refused::ProviderDown(provider));
             }
             if *self.holding.lock().unwrap() {
-                return self.recall(provider).await;
+                return self.recall(provider);
             }
             let at = self.now();
             let resets = if self.next_reset > 0 {
@@ -534,17 +533,6 @@ mod tests {
                 pace_vector: Vec::new(),
                 turn_end_subscription: signal_energy_nexus::TurnEndSubscription::Held,
             })
-        }
-        async fn recall(&self, provider: Provider) -> Output {
-            let latest = self.latest.lock().unwrap();
-            match latest.iter().find(|known| known.provider == provider) {
-                Some(reading) => Output::Read(Read_Data {
-                    reading: reading.clone(),
-                    pace_vector: Vec::new(),
-                    turn_end_subscription: signal_energy_nexus::TurnEndSubscription::Held,
-                }),
-                None => Output::Refused(Refused::ProviderDown(provider)),
-            }
         }
     }
 
@@ -723,45 +711,27 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn a_question_reads_when_the_reading_is_older_than_the_last_turn_end() {
+    async fn a_question_reads_even_without_a_new_turn_end_and_keeps_the_time_on_failure() {
         let provided = Provided::new(0);
         let older = reading(Provider::Codex, START - 600, 0);
-        let events = started(&provided, vec![older.clone()]);
-        // Fresh: the last turn end is older than the reading. The opening
-        // reads nothing, and the question is answered from memory.
-        events
-            .send(Event::TurnEndsObserved(vec![TurnEnd {
-                provider: Provider::Codex,
-                at: signal_energy_nexus::At(Instant(START - 900)),
-            }]))
-            .unwrap();
+        let events = started(&provided, vec![older]);
+        // No Flow event: a question alone reads, even with a reading in memory.
         let answer = asked(&events, Provider::Codex).await;
-        assert!(
-            provided.reads().is_empty(),
-            "a fresh reading is not read again"
-        );
-        assert!(matches!(answer, Output::Read(read) if read.reading == older));
-        // A turn end whose read fails leaves the memory older than it: the
-        // next question reads.
-        *provided.down.lock().unwrap() = true;
-        events.send(ended(Provider::Codex, START)).unwrap();
-        settle().await;
+        let latest = reading(Provider::Codex, START, 0);
         assert_eq!(provided.count(&Provider::Codex), 1);
-        *provided.down.lock().unwrap() = false;
+        assert!(matches!(answer, Output::Read(read) if read.reading == latest));
+
+        // A failed attempt must not re-stamp the reading it gives back.
         tokio::time::sleep(Duration::from_secs(5)).await;
+        *provided.holding.lock().unwrap() = true;
         let answer = asked(&events, Provider::Codex).await;
-        assert_eq!(
-            provided.count(&Provider::Codex),
-            2,
-            "a stale reading is read first"
-        );
-        assert!(
-            matches!(&answer, Output::Read(read) if read.reading.at.0.0 > START),
-            "answered with the new reading: {answer:?}"
-        );
-        // Now fresh again: answered from memory.
-        let _ = asked(&events, Provider::Codex).await;
         assert_eq!(provided.count(&Provider::Codex), 2);
+        assert!(matches!(answer, Output::Read(read) if read.reading == latest));
+
+        *provided.holding.lock().unwrap() = false;
+        let answer = asked(&events, Provider::Codex).await;
+        assert_eq!(provided.count(&Provider::Codex), 3);
+        assert!(matches!(answer, Output::Read(read) if read.reading.at.0.0 == START + 5));
     }
 
     #[tokio::test(start_paused = true)]

@@ -140,7 +140,7 @@ checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
 
 [[package]]
 name = "energy-nexus-core"
-version = "0.9.20"
+version = "0.9.21"
 dependencies = [
  "datom-codec 0.40.0",
  "energy-nexus-test-fixtures",
@@ -157,7 +157,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-daemon"
-version = "0.9.20"
+version = "0.9.21"
 dependencies = [
  "datom-codec 0.40.0",
  "energy-nexus-core",
@@ -180,7 +180,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-emission"
-version = "0.9.20"
+version = "0.9.21"
 dependencies = [
  "datom-codec 0.40.0",
  "ethos-zero 36.0.0",
@@ -191,11 +191,11 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-test-fixtures"
-version = "0.9.20"
+version = "0.9.21"
 
 [[package]]
 name = "energy-nexus-translator"
-version = "0.9.20"
+version = "0.9.21"
 dependencies = [
  "datom-codec 0.40.0",
  "energy-nexus-emission",
@@ -219,7 +219,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-wire"
-version = "0.9.20"
+version = "0.9.21"
 dependencies = [
  "nix",
  "rkyv",

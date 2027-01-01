@@ -3,7 +3,7 @@
 //! The translator subscribes to the Flow Nexus at the place, `Observe.TurnEnds`
 //! on its ordinary socket, and hands each frame to the daemon. When Flow
 //! goes, the subscription closes and Energy keeps running: the daemon's
-//! connection stays open, readings and questions go on from memory, and the
+//! connection stays open, questions still reach the providers, and the
 //! translator waits for Flow's socket to appear in the place's runtime
 //! directory, watched by inotify. It subscribes again on that event, and the
 //! new opening (the last turn end on each provider) reaches the daemon as the

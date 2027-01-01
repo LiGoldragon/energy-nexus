@@ -13,7 +13,7 @@ use energy_nexus_wire::{
 };
 use running_flow as signal_flow;
 use signal::{ByteViewable, Restorable, Signal, Signalizable};
-use signal_energy_nexus::{Call, Caller, Input, Output, Provider};
+use signal_energy_nexus::{Call, Caller, Input, Output, Percent, Provider, Used};
 use std::io::{Read, Write};
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::process::{Command, Stdio};
@@ -204,15 +204,31 @@ fn the_first_reading_is_made_on_the_turn_ends_opening_and_not_lost() {
     }
     assert_eq!(std::fs::read_to_string(&log).unwrap(), "read\n");
 
-    // Asked now, the reading is newer than the last turn end: answered from
-    // memory, with no second read.
-    let mut question = UnixStream::connect(place.public()).unwrap();
-    question.set_read_timeout(Some(EVENT_WAIT)).unwrap();
-    question
-        .write_frame(&call(Input::Read(Provider::Codex)))
-        .unwrap();
-    assert!(matches!(response(&mut question), Output::Read(_)));
-    assert_eq!(std::fs::read_to_string(&log).unwrap(), "read\n");
+    // Changed is pushed before the opening read finishes. A question can
+    // join it or start the next read; its reply is a completion barrier.
+    let ask = || {
+        let mut question = UnixStream::connect(place.public()).unwrap();
+        question.set_read_timeout(Some(EVENT_WAIT)).unwrap();
+        question
+            .write_frame(&call(Input::Read(Provider::Codex)))
+            .unwrap();
+        match response(&mut question) {
+            Output::Read(read) => read.reading,
+            other => panic!("expected a reading, got {other:?}"),
+        }
+    };
+    let settled = ask();
+    let before = std::fs::read_to_string(&log).unwrap();
+    let expected = match before.as_str() {
+        "read\n" => 8,
+        "read\nread\n" => 97,
+        _ => panic!("unexpected opening reads: {before:?}"),
+    };
+    assert_eq!(settled.window_vector[0].used, Used(Percent(expected)));
+
+    // Now there is a fresh reading and no read in flight.
+    assert_eq!(ask().window_vector[0].used, Used(Percent(97)));
+    assert_eq!(std::fs::read_to_string(&log).unwrap(), before + "read\n");
 
     assert!(daemon.stop(EVENT_WAIT).success());
 }
