@@ -14,8 +14,23 @@ fn main() {
         std::process::exit(2)
     });
     let follow = text == "Subscribe";
+    let report = text == "Read.Codex";
+    let journal = place.clone();
     let client = Translator::client(place);
     for answer in client.request(text, false, follow).expect("request") {
         println!("{answer}");
+        if report {
+            match journal.redemption_history() {
+                Ok(history) => {
+                    if let Some(last) = history.0.last() {
+                        eprintln!(
+                            "Codex reset {:?} at {}: {:?}",
+                            last.id, last.at, last.decision
+                        );
+                    }
+                }
+                Err(error) => eprintln!("{error}"),
+            }
+        }
     }
 }

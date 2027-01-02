@@ -1,3 +1,5 @@
+mod expiry;
+use expiry::Expiry;
 mod schedule;
 mod state_lock;
 
@@ -6,7 +8,7 @@ use energy_nexus_core::operation::{
 };
 use energy_nexus_core::{
     Configuring, Levelling, Memory, NotCarried, OpenedMemory, OwnerZone, Pacing, ProgramsArchive,
-    RedeemDecision, Redeeming, Remembering, Reminding, SessionFault,
+    RedeemDecision, Remembering, Reminding, SessionFault,
 };
 use energy_nexus_emission::{
     ClaudeUsage, CodexConsumeReset, CodexRateLimits, Consumption, Delivery, Emission, Failure,
@@ -33,6 +35,7 @@ use std::sync::{Arc, Mutex};
 const JOURNAL: Journal = Journal::new(include_str!("journal-prefix.datom"));
 
 struct Nexus {
+    expiry: Expiry,
     memory: Memory,
     subscribers: Vec<UnixStream>,
     place: Place,
@@ -148,7 +151,15 @@ impl Nexus {
     /// leaves both as they were.
     fn commit(&mut self, candidate: Memory) -> Result<(), MemoryRefusal> {
         candidate.save(&self.place.memory())?;
+        let rules_changed = candidate.configuration.redeem_expiring
+            != self.memory.configuration.redeem_expiring
+            || candidate.configuration.redeem_used_at_least
+                != self.memory.configuration.redeem_used_at_least;
         self.memory = candidate;
+        if rules_changed {
+            self.expiry.judged.clear();
+        }
+        self.rearm();
         Ok(())
     }
     fn attempt(&mut self, operation: Operation) -> OperationOutcome {
@@ -222,34 +233,12 @@ impl Nexus {
                 }
             }
             Operation::Redeeming(provider) => {
-                let now = WallClock::default().unix_now();
-                match self.memory.redeem_decision(&provider, now) {
-                    RedeemDecision::Allowed(reset) => {
-                        let Some(codex_program) = self
-                            .memory
-                            .configuration()
-                            .programs
-                            .codex_program_option
-                            .clone()
-                        else {
-                            report_missing_setting(&provider);
-                            return OperationOutcome::Failed(Refused::ProviderDown(provider));
-                        };
-                        let key = Idempotency(format!("energy:{}:{}", reset.reset_id.0, now));
-                        match self.emit(Emission::CodexConsumeReset(CodexConsumeReset {
-                            codex_program,
-                            reset_id: reset.reset_id.clone(),
-                            idempotency: key,
-                        })) {
-                            Ok(ExternalOutcome::CodexResetConsumed(Consumption::Reset(value))) => {
-                                OperationOutcome::Redeemed(value)
-                            }
-                            Ok(ExternalOutcome::CodexResetConsumed(
-                                Consumption::AlreadyRedeemed,
-                            )) => OperationOutcome::Redeemed(reset),
-                            _ => OperationOutcome::Failed(Refused::ProviderDown(provider)),
-                        }
-                    }
+                let now = (self.now)();
+                let decision = self
+                    .memory
+                    .redeem_available(&provider, now, |reset| !self.expiry.retired(reset));
+                match decision {
+                    RedeemDecision::Allowed(reset) => self.consume(reset),
                     RedeemDecision::NoReset => OperationOutcome::Failed(Refused::NoReset),
                     RedeemDecision::Refused(reason) => {
                         OperationOutcome::Failed(Refused::RuleRefused(reason))
@@ -288,7 +277,7 @@ impl Acting for Nexus {
                     self.memory.configuration(),
                     &self.memory.configuration().owner_zone(),
                 ),
-                reading: latest.reading.clone(),
+                reading: self.expiry.report(latest.reading.clone()),
                 turn_end_subscription: self.turn_ends.clone(),
             }),
             None => Output::Refused(Refused::ProviderDown(provider)),
@@ -316,6 +305,17 @@ impl Acting for Nexus {
                         _ => Output::Refused(Refused::ProviderDown(provider)),
                     };
                 };
+                if provider == Provider::Codex {
+                    let enough = reading.window_vector.iter().any(|window| {
+                        window.name == signal_energy_nexus::Name::Week
+                            && window.used.0 .0
+                                >= self.memory.configuration.redeem_used_at_least.0 .0
+                    });
+                    self.expiry
+                        .judged
+                        .retain(|reset| !enough && reading.reset_vector.contains(reset));
+                }
+                self.rearm();
                 if change.old.0.as_ref() != Some(&change.latest.level) {
                     let changed = Output::Changed(Changed_Data {
                         provider: provider.clone(),
@@ -343,7 +343,7 @@ impl Acting for Nexus {
                 let configuration = self.memory.configuration();
                 let pace_vector = reading.pace(configuration, &configuration.owner_zone());
                 Output::Read(Read_Data {
-                    reading,
+                    reading: self.expiry.report(reading),
                     pace_vector,
                     turn_end_subscription: self.turn_ends.clone(),
                 })
@@ -509,6 +509,7 @@ impl Serving for Place {
             .map(|latest| latest.reading.clone())
             .collect();
         let nexus = Arc::new(Mutex::new(Nexus {
+            expiry: Expiry::open(&self)?,
             memory,
             subscribers: Vec::new(),
             place: self.clone(),
@@ -516,7 +517,8 @@ impl Serving for Place {
             now: wall_now,
             turn_ends: TurnEndSubscription::Held,
         }));
-        // The schedule: every read Energy makes is its, on an event.
+        Expiry::start(Arc::clone(&nexus));
+        // Ordinary reads share the usage-window schedule.
         let schedule = Schedule::new(Daemon(Arc::clone(&nexus)), WallClock::default(), latest);
         let events = schedule.sender();
         let runtime = tokio::runtime::Builder::new_current_thread().build()?;
@@ -669,17 +671,19 @@ mod tests {
                 "fixture-credentials".into(),
             )),
         };
+        let place = Place {
+            name: energy_nexus_wire::PlaceName("test".into()),
+            runtime: root.join("run"),
+            state: root.to_owned(),
+        };
         Nexus {
+            expiry: Expiry::open(&place).unwrap(),
             memory,
             subscribers: Vec::new(),
             withheld: HashMap::new(),
             now: wall_now,
             turn_ends: TurnEndSubscription::Held,
-            place: Place {
-                name: energy_nexus_wire::PlaceName("test".into()),
-                runtime: root.join("run"),
-                state: root.to_owned(),
-            },
+            place,
         }
     }
 
@@ -1236,5 +1240,185 @@ mod tests {
         assert_eq!(on_disk(&root).configuration(), nexus.memory.configuration());
         assert_eq!(used(&on_disk(&root)), Percent(10));
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn listed(used: i64, end: i64) -> Reading {
+        use signal_energy_nexus::{Expires, ResetId, ResetStatus};
+        let mut value = reading(used);
+        value.reset_vector.push(Reset {
+            reset_id: ResetId("saved".into()),
+            reset_status: ResetStatus::Available,
+            expires: Expires(Instant(end)),
+        });
+        value
+    }
+
+    #[test]
+    fn expiry_tracks_the_deadline_and_uses_the_fresh_week_not_denial() {
+        let root = tempfile::tempdir().unwrap();
+        let mut n = nexus(root.path());
+        n.now = fixed_now;
+        at(100);
+        let fake = Translating::at(&n);
+        let mut held = listed(80, 4000);
+        held.allowed.0 = false;
+        n.memory.remember(held.clone());
+        n.rearm();
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 0);
+        at(400);
+        let mut low = held.clone();
+        low.window_vector[0].used = signal_energy_nexus::Used(Percent(0));
+        fake.answers(ExternalOutcome::CodexRateLimitsObserved(
+            Observation::Observed(low),
+        ));
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 1);
+        assert_eq!(
+            n.place
+                .redemption_history()
+                .unwrap()
+                .0
+                .last()
+                .unwrap()
+                .decision,
+            energy_nexus_wire::Decision::BelowMinimum
+        );
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 1);
+        fake.answers(ExternalOutcome::CodexRateLimitsObserved(
+            Observation::Observed(held.clone()),
+        ));
+        n.read(Provider::Codex);
+        let mut moved = held.clone();
+        moved.reset_vector[0].expires.0 = Instant(6000);
+        fake.answers(ExternalOutcome::CodexRateLimitsObserved(
+            Observation::Observed(moved),
+        ));
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 3);
+        at(2400);
+        held.reset_vector.clear();
+        fake.answers(ExternalOutcome::CodexRateLimitsObserved(
+            Observation::Observed(held),
+        ));
+        n.expiry_tick();
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 4);
+        assert!(fake
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|call| matches!(call, Emission::CodexRateLimits(_))));
+    }
+
+    #[test]
+    fn late_start_uses_held_only_on_failure_and_the_retry_budget_survives_restart() {
+        use energy_nexus_wire::Decision;
+        let root = tempfile::tempdir().unwrap();
+        let mut n = nexus(root.path());
+        n.now = fixed_now;
+        at(1000);
+        let fake = Translating::at(&n);
+        n.memory.remember(listed(80, 1020));
+        n.rearm();
+        n.expiry_tick();
+        let mut count = 0;
+        loop {
+            let history = n.place.redemption_history().unwrap();
+            count += 1;
+            assert_eq!(history.0.len(), count);
+            assert_eq!(fake.calls(), count * 2);
+            let last = history.0.last().unwrap();
+            let Decision::RetryAt(next) = last.decision else {
+                assert_eq!(last.decision, Decision::Failed);
+                break;
+            };
+            assert!(next > fixed_now() && next < 1020);
+            n.expiry = Expiry::open(&n.place).unwrap();
+            n.rearm();
+            n.expiry_tick();
+            assert_eq!(fake.calls(), count * 2);
+            at(next);
+            n.expiry_tick();
+        }
+        assert_eq!(count, 4);
+        at(1019);
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 8);
+        let calls = fake.calls.lock().unwrap();
+        for pair in calls.as_chunks::<2>().0 {
+            let [Emission::CodexRateLimits(_), Emission::CodexConsumeReset(spend)] = pair else {
+                panic!("observe before spending")
+            };
+            assert_eq!(spend.idempotency.0, "energy:saved");
+        }
+    }
+
+    #[test]
+    fn spending_advances_to_the_next_credit_even_when_codex_repeats_the_first() {
+        use signal_energy_nexus::{ResetId, ResetStatus};
+        let root = tempfile::tempdir().unwrap();
+        let mut n = nexus(root.path());
+        n.now = fixed_now;
+        at(1000);
+        let fake = Translating::at(&n);
+        let mut listing = listed(80, 1100);
+        let mut later = listing.reset_vector[0].clone();
+        later.reset_id = ResetId("later".into());
+        later.expires.0 = Instant(5000);
+        listing.reset_vector.insert(0, later);
+        n.memory.remember(listing.clone());
+        n.rearm();
+        fake.answers(ExternalOutcome::CodexResetConsumed(
+            Consumption::AlreadyRedeemed,
+        ));
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 2);
+        n.expiry = Expiry::open(&n.place).unwrap();
+        n.rearm();
+        fake.answers(ExternalOutcome::CodexRateLimitsObserved(
+            Observation::Observed(listing),
+        ));
+        let Output::Read(answer) = n.read(Provider::Codex) else {
+            panic!("read")
+        };
+        assert_eq!(
+            answer.reading.reset_vector[1].reset_status,
+            ResetStatus::Redeemed
+        );
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 3);
+        at(1400);
+        fake.answers(ExternalOutcome::CodexResetConsumed(
+            Consumption::AlreadyRedeemed,
+        ));
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 5);
+        assert_eq!(
+            n.place.redemption_history().unwrap().0.last().unwrap().id,
+            "later"
+        );
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 5);
+    }
+
+    #[test]
+    fn late_read_cannot_spend_an_expired_credit_or_fall_through_to_waiting_work() {
+        let root = tempfile::tempdir().unwrap();
+        let mut n = nexus(root.path());
+        n.now = fixed_now;
+        at(100);
+        let fake = Translating::at(&n);
+        let mut held = listed(80, 110);
+        held.allowed.0 = false;
+        n.memory.remember(held);
+        n.rearm();
+        at(110);
+        n.expiry_tick();
+        assert_eq!(fake.calls(), 0);
+        assert_eq!(n.redeem(Provider::Codex), Output::Refused(Refused::NoReset));
+        assert!(n.place.redemption_history().unwrap().0.is_empty());
     }
 }

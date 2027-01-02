@@ -1,5 +1,23 @@
 # Upgrades
 
+## 0.9.22 — the saved reset's expiry
+
+Before starting the new daemon, on 0.9.21 run
+`energy-nexus-meta 'Configure.RedeemExpiring.60'` and check the answer.
+Existing State keeps its own lead; an overdue alarm fires on opening.
+The Week floor is `RedeemUsedAtLeast`. No login or change of provider paths
+is part of this update. Back up State with the daemon stopped. Keep the
+existing units, place, sockets, Flow greeting, client contracts and format-six
+Memory. Install the daemon and translator together. Update the text client
+to see the last redemption decision on standard error alongside Read.Codex;
+its standard output is still one Read datom. A pinned older client still
+reads the ordinary answer but does not print that diagnostic.
+
+To return, stop the daemon and translator and restore the 0.9.21 package
+pair. They read the same Memory and ignore the redemption journal. Keep that
+journal for a later forward start. A provider action cannot be undone by
+restoring an archive. If desired, restore the former lead on the old daemon.
+
 ## 0.9.21 — Read usage on request without a Flow turn end
 
 Questions for the same provider share an in-flight read. Failure preserves

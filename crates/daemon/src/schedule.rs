@@ -1,4 +1,4 @@
-//! When Energy reads a provider: on three events, never on an interval.
+//! When Energy reads a provider: on events, never on an interval.
 //!
 //! - A turn ends on the provider (Flow's `Observe.TurnEnds`, through the
 //!   translator). A turn end that arrives while a read of that provider is in
@@ -12,6 +12,8 @@
 //!   late: it fires at the instant, or at once on waking when that has passed.
 //! - A question: `Read.Provider` starts a read or joins the one in flight,
 //!   even when no turn has ended since the last reading.
+//! - The separate saved-credit alarm asks Codex before a possible redemption.
+//!   Unlike a usage-window alarm it judges and spends under the same lock.
 //!
 //! A read that fails answers with the reading held, and the schedule takes
 //! only a reading newer than the one it knows: the held one moves nothing, so

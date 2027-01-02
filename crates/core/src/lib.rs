@@ -47,7 +47,7 @@ impl Default for Configuration {
                 },
             ],
             reminder_vector: Vec::new(),
-            redeem_expiring: RedeemExpiring(Minutes(1440)),
+            redeem_expiring: RedeemExpiring(Minutes(60)),
             redeem_used_at_least: RedeemUsedAtLeast(Percent(1)),
             targets: Targets(vec![
                 ProviderTarget {
@@ -1239,6 +1239,17 @@ pub trait Redeeming {
 }
 impl Redeeming for Memory {
     fn redeem_decision(&self, provider: &Provider, now: i64) -> RedeemDecision {
+        self.redeem_available(provider, now, |_| true)
+    }
+}
+impl Memory {
+    /// An explicit request means waiting work. An alarm never enters here.
+    pub fn redeem_available(
+        &self,
+        provider: &Provider,
+        now: i64,
+        listed: impl Fn(&Reset) -> bool,
+    ) -> RedeemDecision {
         if provider != &Provider::Codex {
             return RedeemDecision::Refused("only Codex supplies resets".into());
         }
@@ -1249,7 +1260,11 @@ impl Redeeming for Memory {
             .reading
             .reset_vector
             .iter()
-            .filter(|reset| reset.reset_status == ResetStatus::Available)
+            .filter(|reset| {
+                reset.reset_status == ResetStatus::Available
+                    && reset.expires.0 .0 > now
+                    && listed(reset)
+            })
             .min_by_key(|reset| reset.expires.0 .0)
             .cloned()
         else {
@@ -1262,7 +1277,8 @@ impl Redeeming for Memory {
             .find(|window| window.name == signal_energy_nexus::Name::Week)
             .map(|window| window.used.0 .0)
             .unwrap_or(0);
-        let expiring = reset.expires.0 .0 - now <= self.configuration.redeem_expiring.0 .0 * 60;
+        let expiring = reset.expires.0 .0.saturating_sub(now)
+            <= self.configuration.redeem_expiring.0 .0.saturating_mul(60);
         if !latest.reading.allowed.0
             || (expiring && week_used >= self.configuration.redeem_used_at_least.0 .0)
         {

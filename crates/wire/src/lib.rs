@@ -1,3 +1,5 @@
+mod redemption;
+pub use redemption::{Decision, Redemption, Redemptions};
 use std::io::{Read, Write};
 mod memory;
 pub use memory::{
