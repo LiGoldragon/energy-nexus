@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "2"
 
 [workspace.package]
-version = "0.14.3"
+version = "0.15.0"
 edition = "2021"
 rust-version = "1.89"
 
@@ -14,9 +14,9 @@ energy-nexus-core = { path = "crates/core" }
 energy-nexus-emission = { path = "crates/emission" }
 
 # Flow's train: what the Flow Nexus speaks, and the translator both stand on.
-signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "583d9f1a9e527762ccaf5e46e0dc7ae82e0faad8" }
-translator = { git = "https://github.com/LiGoldragon/translator", rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd" }
-translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd" }
+signal-flow = { git = "https://github.com/LiGoldragon/flow", rev = "d1a4b24410ede3c9c3d2706c07e0a7b719057c77" }
+translator = { git = "https://github.com/LiGoldragon/translator", rev = "aa41ab3ec964517acb63ad908359384d5c87e8e3" }
+translator-contract = { git = "https://github.com/LiGoldragon/translator", rev = "aa41ab3ec964517acb63ad908359384d5c87e8e3" }
 nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "268ca5fff1772e24c367be65074f848d4f9c5206", default-features = false }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "96e32521f36ea84992d21f12369a21605502f339", default-features = false }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", features = ["rkyv"] }

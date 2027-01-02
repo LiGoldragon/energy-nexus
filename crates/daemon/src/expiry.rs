@@ -52,6 +52,51 @@ impl Expiry {
             .expect("redemption persisted");
     }
 
+    fn failures<'a>(&'a self, credit: &'a Reset) -> impl DoubleEndedIterator<Item = &'a Refused> {
+        self.journal
+            .0
+            .iter()
+            .filter(move |entry| {
+                entry.reset.reset_id == credit.reset_id && entry.reset.expires == credit.expires
+            })
+            .filter_map(|entry| entry.refused_option.as_ref())
+            .filter(|reason| {
+                matches!(
+                    reason,
+                    Refused::RetryAt(_)
+                        | Refused::RetryExhausted
+                        | Refused::ProviderDown(_)
+                        | Refused::NothingToReset
+                )
+            })
+    }
+
+    fn last_retry<'a>(&'a self, reset: &'a Reset) -> Option<&'a Refused> {
+        self.failures(reset).next_back()
+    }
+
+    fn retry(&self, reset: &Reset, instant: Instant, reason: &Refused) -> Refused {
+        let retry_after = match reason {
+            Refused::ProviderDown(failure) => failure.retry_after.0,
+            Refused::NothingToReset => None,
+            other => return other.clone(),
+        };
+        let Some(expiry) = reset.expires.0 else {
+            return reason.clone();
+        };
+        let Some(wait) = self.retries.get(self.failures(reset).count()) else {
+            return Refused::RetryExhausted;
+        };
+        let delay = (*wait).min(expiry.0.saturating_sub(instant.0) / 2).max(1);
+        let wait = retry_after.map_or(delay, |seconds| seconds.0.max(delay));
+        let at = instant.0.saturating_add(wait);
+        if at < expiry.0 {
+            Refused::RetryAt(Instant(at))
+        } else {
+            Refused::RetryExhausted
+        }
+    }
+
     fn next(&self, memory: &Memory, time: i64) -> Option<Wake> {
         memory
             .available(&self.journal, time)
@@ -62,23 +107,12 @@ impl Expiry {
                     return None;
                 }
                 let mut at = memory.configuration.deadline(expires);
-                let mut failures = self.journal.0.iter().filter_map(|entry| {
-                    if &entry.reset.reset_id == id && entry.reset.expires == reset.expires {
-                        let retry_after = match &entry.refused_option {
-                            Some(Refused::ProviderDown(failure)) => failure.retry_after.0,
-                            Some(Refused::NothingToReset) => None,
-                            _ => return None,
-                        };
-                        return Some((entry.instant.0, retry_after));
+                if let Some(refusal) = self.last_retry(reset) {
+                    match refusal {
+                        Refused::RetryExhausted => return None,
+                        Refused::RetryAt(retry) => at = at.max(retry.0),
+                        _ => (),
                     }
-                    None
-                });
-                if let Some((last, retry_after)) = failures.next_back() {
-                    let wait = *self.retries.get(failures.count())?;
-                    let remaining = expires.0.saturating_sub(last);
-                    let delay = wait.min(remaining / 2).max(1);
-                    let after = retry_after.map_or(delay, |seconds| seconds.0.max(delay));
-                    at = at.max(last.saturating_add(after));
                 }
                 (at < expires.0).then(|| Wake {
                     reset: reset.clone(),
@@ -114,8 +148,9 @@ impl Nexus {
             }
             other => {
                 let reason = refused(other);
-                self.expiry
-                    .record(reset, Some(reason.clone()), Instant(now()));
+                let instant = Instant(now());
+                let decision = self.expiry.retry(&reset, instant, &reason);
+                self.expiry.record(reset, Some(decision), instant);
                 Output::Refused(reason)
             }
         }
@@ -137,6 +172,11 @@ impl Nexus {
         // long enough for it to expire. Only a provider failure permits
         // consulting the held reading. Never infer waiting work here.
         let observed = self.observe(&Provider::Codex);
+        self.decide(wake, &observed);
+        self.questions
+            .answer(&Provider::Codex, self.answer(&Provider::Codex, observed));
+    }
+    fn decide(&mut self, wake: Wake, observed: &Result<(), Refused>) {
         if self.expiry.next(&self.memory, now()).as_ref() != Some(&wake) {
             return;
         }
@@ -146,18 +186,17 @@ impl Nexus {
                 return;
             }
             Ok(()) | Err(Refused::ProviderDown(_)) => {
-                let floor = self.memory.configuration.redeem_used_at_least.0 .0;
                 self.expiry.record(
                     wake.reset.clone(),
-                    Some(Refused::RuleRefused(format!(
-                        "Week usage has not reached {floor}%"
-                    ))),
+                    Some(Refused::BelowMinimum),
                     Instant(now()),
                 );
             }
-            Err(reason) => self
-                .expiry
-                .record(wake.reset.clone(), Some(reason), Instant(now())),
+            Err(_) => self.expiry.record(
+                wake.reset.clone(),
+                Some(Refused::ObservationFailed),
+                Instant(now()),
+            ),
         }
         // Reconsider only on new evidence, never by rearming a past deadline.
         if let Some(expires) = wake.reset.expires.0 {
@@ -229,13 +268,12 @@ mod tests {
         assert!(plan.next(&memory, clock).unwrap().at < clock);
         let reset = credit("first", Some(6000));
         for attempt in 0..=plan.retries.len() {
-            plan.journal.0.push(Redemption {
-                instant: Instant(clock),
-                reset: reset.clone(),
-                refused_option: Some(Refused::ProviderDown(failed(Cause::Unreached(
-                    "fake".into(),
-                )))),
-            });
+            let failure = Refused::ProviderDown(failed(Cause::Unreached("fake".into())));
+            let decision = plan.retry(&reset, Instant(clock), &failure);
+            plan.record(reset.clone(), Some(decision), Instant(clock));
+            let journal = plan.journal.clone();
+            plan = Expiry::load(Arc::clone(&plan.alarm), plan.archive).unwrap();
+            assert_eq!(plan.journal, journal);
             let next = plan.next(&memory, clock).unwrap();
             if attempt == plan.retries.len() {
                 assert_eq!(next.reset.reset_id.0, "later");

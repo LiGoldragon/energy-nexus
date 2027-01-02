@@ -1,4 +1,31 @@
 # Upgrades
+## Energy 0.15.0 — from 0.9.22
+
+Stop both old units. In a private empty child of the state directory run
+`energy-transfer import <absolute old state directory> <ordinary Flow socket>`.
+It takes the old lock, checks the version-six store and optional decision
+journal, writes the program settings and decisions, verifies both, then
+publishes the matrix last. Keep the original store in place. Do not run
+energy-compile over the import. An absent or invalid source is a failed
+transition, not permission to start empty. No provider is started by this
+command. The program and credential paths are carried over, not credentials.
+
+Start the translator and then the daemon in that child. Use the socket-first
+commands in the README; switch their callers together. There are no turn-end
+reads. Notices speak the Flow 1.19 contract; a Sent reply means admitted, not
+read. All old observations survive. From here history records changes. Shared
+reads, provider cooldown, the Session spent warning, the Week minimum and
+absolute expiry retries remain in force. Keep redemption.signal with the
+matrix. Its extended refusal vocabulary requires clients of this release.
+
+To return, prevent restarts and stop both new units. From the new place run
+`energy-transfer return <absolute old state directory>` **before** starting
+0.9.22. It checks the old decisions are a prefix, replaces only that journal
+and reads it back. On failure keep both versions stopped. Keep the stopped
+trial place under a different private name. Restore the previous Home and
+heartbeat together. The release resumes its own readings, not the trial's.
+A subsequent advance starts in an empty child and imports again.
+
 
 A level crossed between two questions is told to nobody unless a scheduled
 window-reset reading sees it. Pushed quota/usage events (primary-k5q9) are

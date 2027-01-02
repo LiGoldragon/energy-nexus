@@ -15,3 +15,5 @@ nexus.workspace = true
 signal-energy-nexus = { workspace = true, features = ["datom"] }
 translator.workspace = true
 translator-contract.workspace = true
+rkyv.workspace = true
+signal-flow.workspace = true

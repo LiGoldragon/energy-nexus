@@ -392,7 +392,7 @@ rec {
       };
       "energy-nexus-core" = rec {
         crateName = "energy-nexus-core";
-        version = "0.14.3";
+        version = "0.15.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/core; };
         libName = "energy_nexus_core";
@@ -447,7 +447,7 @@ rec {
       };
       "energy-nexus-daemon" = rec {
         crateName = "energy-nexus-daemon";
-        version = "0.14.3";
+        version = "0.15.0";
         edition = "2021";
         crateBin = [
           {
@@ -486,7 +486,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
           }
         ];
         devDependencies = [
@@ -503,7 +503,7 @@ rec {
       };
       "energy-nexus-emission" = rec {
         crateName = "energy-nexus-emission";
-        version = "0.14.3";
+        version = "0.15.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/emission; };
         libName = "energy_nexus_emission";
@@ -569,7 +569,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
           }
           {
             name = "ureq";
@@ -585,7 +585,7 @@ rec {
       };
       "energy-nexus-translator" = rec {
         crateName = "energy-nexus-translator";
-        version = "0.14.3";
+        version = "0.15.0";
         edition = "2021";
         crateBin = [
           {
@@ -596,6 +596,11 @@ rec {
           {
             name = "energy-pace";
             path = "src/bin/energy-pace.rs";
+            requiredFeatures = [ ];
+          }
+          {
+            name = "energy-transfer";
+            path = "src/bin/energy-transfer.rs";
             requiredFeatures = [ ];
           }
           {
@@ -638,9 +643,19 @@ rec {
             usesDefaultFeatures = false;
           }
           {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
             name = "signal-energy-nexus";
             packageId = "signal-energy-nexus";
             features = [ "datom" ];
+          }
+          {
+            name = "signal-flow";
+            packageId = "signal-flow";
           }
           {
             name = "translator";
@@ -648,7 +663,7 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
           }
         ];
 
@@ -1397,7 +1412,7 @@ rec {
       };
       "meta-signal-energy-nexus" = rec {
         crateName = "meta-signal-energy-nexus";
-        version = "0.14.3";
+        version = "0.15.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/meta-signal; };
         libName = "meta_signal_energy_nexus";
@@ -2506,13 +2521,13 @@ rec {
       };
       "signal-curriculum-nexus" = rec {
         crateName = "signal-curriculum-nexus";
-        version = "0.23.2";
+        version = "0.23.3";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-curriculum-nexus";
-          rev = "032a06e8bb1b294773e1115fd9a088092db3d750";
-          sha256 = "0sf0cnbyqf8c3a6jqpl8yhdjx72g9mqz4zv3231gvsn5wkf3gdh2";
+          rev = "e664b78957c4682562ed54e63f86739e710257bf";
+          sha256 = "1rf76z86ljhbyckq1l1plk90jryixpvxfnaq3w7sqxca3gb06rkd";
         };
         libName = "signal_curriculum_nexus";
         dependencies = [
@@ -2563,7 +2578,7 @@ rec {
       };
       "signal-energy-nexus" = rec {
         crateName = "signal-energy-nexus";
-        version = "0.14.3";
+        version = "0.15.0";
         edition = "2021";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./crates/signal; };
         libName = "signal_energy_nexus";
@@ -2608,13 +2623,13 @@ rec {
       };
       "signal-flow" = rec {
         crateName = "signal-flow";
-        version = "1.10.7";
+        version = "1.19.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/flow";
-          rev = "583d9f1a9e527762ccaf5e46e0dc7ae82e0faad8";
-          sha256 = "0lp7xkq4ywmhybzgmmw2z9ifcsrmc84cggx4d8gn8pxdk9xxblab";
+          rev = "d1a4b24410ede3c9c3d2706c07e0a7b719057c77";
+          sha256 = "15d596i4mxwn1n4f5ni33qq34aa65w8kdlw7jn3mrk5p5ijvfmzb";
         };
         libName = "signal_flow";
         dependencies = [
@@ -2928,14 +2943,14 @@ rec {
       };
       "translator" = rec {
         crateName = "translator";
-        version = "0.1.2";
+        version = "0.1.5";
         edition = "2024";
         crateBin = [];
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd";
-          sha256 = "0xmy25n7ghfvjn3804rcv80fbxp5s18jhj4w8mxr7yrv7z95k42f";
+          rev = "aa41ab3ec964517acb63ad908359384d5c87e8e3";
+          sha256 = "134bivz4jq5135giirfh9n1isdf4jg2nvmnv5qpa0xspcmbj5s7m";
         };
         dependencies = [
           {
@@ -2963,21 +2978,21 @@ rec {
           }
           {
             name = "translator-contract";
-            packageId = "translator-contract 0.1.2";
+            packageId = "translator-contract 0.1.5";
             features = [ "datom" ];
           }
         ];
 
       };
-      "translator-contract 0.1.2" = rec {
+      "translator-contract 0.1.5" = rec {
         crateName = "translator-contract";
-        version = "0.1.2";
+        version = "0.1.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "9c95fb4da3b70ff0a601187263fbf82d5410ebbd";
-          sha256 = "0xmy25n7ghfvjn3804rcv80fbxp5s18jhj4w8mxr7yrv7z95k42f";
+          rev = "aa41ab3ec964517acb63ad908359384d5c87e8e3";
+          sha256 = "134bivz4jq5135giirfh9n1isdf4jg2nvmnv5qpa0xspcmbj5s7m";
         };
         libName = "translator_contract";
         dependencies = [
@@ -2996,6 +3011,11 @@ rec {
             packageId = "rkyv";
             usesDefaultFeatures = false;
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "rustix";
+            packageId = "rustix";
+            features = [ "event" "fs" "net" "process" ];
           }
           {
             name = "signal";

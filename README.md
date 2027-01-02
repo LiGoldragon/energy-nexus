@@ -24,7 +24,7 @@ Both programs run in one directory, their place, and take no argument:
 | `nexus`, `nexus-meta` | `energy-nexus-daemon` | sockets, in signal |
 | `translator`, `translator-meta`, `tuning` | `energy-translator` | sockets, in datoms |
 
-Before the first start `energy-compile`, run in the place, makes the two `.signal` files from `matrix.datom` and `programs.datom`; one that is there already is refused. `crates/core/matrix.datom` and `crates/emission/programs.datom` are what they look like. Neither program starts without its own. A socket that is there already is an error: a unit takes its own away before each start.
+For a move from 0.9.22 use the offline transfer in UPGRADES.md instead. For a new installation `energy-compile`, run in the place, makes the two `.signal` files from `matrix.datom` and `programs.datom`; one that is there already is refused. `crates/core/matrix.datom` and `crates/emission/programs.datom` are what they look like. Neither program starts without its own. A socket that is there already is an error: a unit takes its own away before each start.
 
 `say <socket> <datom>`, of the translator repository, is the command:
 

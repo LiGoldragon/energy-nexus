@@ -16,4 +16,8 @@ Signal
             NothingToReset                                 ; Codex: no window is eligible for a reset
             NoCredit                                       ; Codex: the account has no reset
             AlreadyRedeemed                                ; Codex: this very redeem was already carried out
+            RetryAt.Instant                                ; saved absolute retry, including an imported one
+            RetryExhausted                                 ; no provider attempts remain
+            BelowMinimum                                   ; Week use fell short of its floor
+            ObservationFailed                              ; not a provider refusal: no judgement on held data
             RuleRefused.String ] ]

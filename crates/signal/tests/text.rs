@@ -14,7 +14,7 @@ fn held<T: Worded>(text: &str) -> T {
 fn a_reminder_names_its_address_in_flow() {
     let reminder: Reminder = held("{ Codex Low { Code Energy } }");
     let Recipient(address) = reminder.recipient;
-    assert_eq!(address.role, signal_flow::Role::Code);
+    assert_eq!(address.role, signal_flow::Role("Code".into()));
     held::<Reminder>("{ Claude Out { Code test } }");
 }
 

@@ -125,7 +125,7 @@ fn codex_reset(credit: &Value) -> Result<Reset, String> {
 }
 fn consumption(answer: &Value) -> Result<Consumption, String> {
     match needed(answer, "outcome", Value::as_str)? {
-        "reset" => Ok(Consumption::Reset),
+        "reset" | "consumed" => Ok(Consumption::Reset),
         "nothingToReset" => Ok(Consumption::NothingToReset),
         "noCredit" => Ok(Consumption::NoCredit),
         "alreadyRedeemed" => Ok(Consumption::AlreadyRedeemed),
@@ -196,7 +196,7 @@ mod tests {
         assert_eq!(said("nothingToReset"), Ok(Consumption::NothingToReset));
         assert_eq!(said("noCredit"), Ok(Consumption::NoCredit));
         assert_eq!(said("alreadyRedeemed"), Ok(Consumption::AlreadyRedeemed));
-        assert_eq!(said("consumed"), Err("outcome is consumed".into()));
+        assert_eq!(said("consumed"), Ok(Consumption::Reset));
     }
     #[test]
     fn codex_app_server_is_reaped_after_its_answer() {

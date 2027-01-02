@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-core"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "datom-codec",
  "jiff",
@@ -116,7 +116,7 @@ dependencies = [
 
 [[package]]
 name = "energy-nexus-daemon"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "energy-nexus-core",
  "energy-nexus-emission",
@@ -126,12 +126,12 @@ dependencies = [
  "signal-energy-nexus",
  "signal-flow",
  "tempfile",
- "translator-contract 0.1.2",
+ "translator-contract 0.1.5",
 ]
 
 [[package]]
 name = "energy-nexus-emission"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "datom-codec",
  "jiff",
@@ -144,13 +144,13 @@ dependencies = [
  "signal-flow",
  "tempfile",
  "translator",
- "translator-contract 0.1.2",
+ "translator-contract 0.1.5",
  "ureq",
 ]
 
 [[package]]
 name = "energy-nexus-translator"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "datom-codec",
  "energy-nexus-core",
@@ -158,9 +158,11 @@ dependencies = [
  "jiff",
  "meta-signal-energy-nexus",
  "nexus",
+ "rkyv",
  "signal-energy-nexus",
+ "signal-flow",
  "translator",
- "translator-contract 0.1.2",
+ "translator-contract 0.1.5",
 ]
 
 [[package]]
@@ -387,7 +389,7 @@ checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "meta-signal-energy-nexus"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "datom-codec",
  "protos",
@@ -714,8 +716,8 @@ dependencies = [
 
 [[package]]
 name = "signal-curriculum-nexus"
-version = "0.23.2"
-source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=032a06e8bb1b294773e1115fd9a088092db3d750#032a06e8bb1b294773e1115fd9a088092db3d750"
+version = "0.23.3"
+source = "git+https://github.com/LiGoldragon/signal-curriculum-nexus?rev=e664b78957c4682562ed54e63f86739e710257bf#e664b78957c4682562ed54e63f86739e710257bf"
 dependencies = [
  "datom-codec",
  "logos-zero",
@@ -728,7 +730,7 @@ dependencies = [
 
 [[package]]
 name = "signal-energy-nexus"
-version = "0.14.3"
+version = "0.15.0"
 dependencies = [
  "datom-codec",
  "protos",
@@ -740,8 +742,8 @@ dependencies = [
 
 [[package]]
 name = "signal-flow"
-version = "1.10.7"
-source = "git+https://github.com/LiGoldragon/flow?rev=583d9f1a9e527762ccaf5e46e0dc7ae82e0faad8#583d9f1a9e527762ccaf5e46e0dc7ae82e0faad8"
+version = "1.19.0"
+source = "git+https://github.com/LiGoldragon/flow?rev=d1a4b24410ede3c9c3d2706c07e0a7b719057c77#d1a4b24410ede3c9c3d2706c07e0a7b719057c77"
 dependencies = [
  "datom-codec",
  "nexus",
@@ -847,25 +849,26 @@ dependencies = [
 
 [[package]]
 name = "translator"
-version = "0.1.2"
-source = "git+https://github.com/LiGoldragon/translator?rev=9c95fb4da3b70ff0a601187263fbf82d5410ebbd#9c95fb4da3b70ff0a601187263fbf82d5410ebbd"
+version = "0.1.5"
+source = "git+https://github.com/LiGoldragon/translator?rev=aa41ab3ec964517acb63ad908359384d5c87e8e3#aa41ab3ec964517acb63ad908359384d5c87e8e3"
 dependencies = [
  "datom-codec",
  "nexus",
  "protos",
  "rustix",
  "signal",
- "translator-contract 0.1.2",
+ "translator-contract 0.1.5",
 ]
 
 [[package]]
 name = "translator-contract"
-version = "0.1.2"
-source = "git+https://github.com/LiGoldragon/translator?rev=9c95fb4da3b70ff0a601187263fbf82d5410ebbd#9c95fb4da3b70ff0a601187263fbf82d5410ebbd"
+version = "0.1.5"
+source = "git+https://github.com/LiGoldragon/translator?rev=aa41ab3ec964517acb63ad908359384d5c87e8e3#aa41ab3ec964517acb63ad908359384d5c87e8e3"
 dependencies = [
  "datom-codec",
  "nexus",
  "rkyv",
+ "rustix",
  "signal",
 ]
 

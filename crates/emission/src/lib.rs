@@ -21,3 +21,7 @@ mod emit;
 pub mod tuning;
 
 pub use generated::*;
+
+/// Initial tuning for the offline import, kept with the translator's data.
+#[cfg(feature = "emit")]
+pub const INITIAL_TUNING: &str = include_str!("../programs.datom");

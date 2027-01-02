@@ -59,8 +59,8 @@ impl Place {
     fn new(gives: Result<Reading, Failure>) -> Self {
         let directory = tempfile::tempdir().unwrap();
         let recipient = Recipient(signal_flow::Address {
-            role: signal_flow::Role::Code,
-            domain: signal_flow::Domain::Energy,
+            role: signal_flow::Role("Code".into()),
+            domain: signal_flow::Domain("Energy".into()),
         });
         let memory = Memory {
             latest_vector: vec![],
@@ -105,6 +105,7 @@ impl Place {
                         Outcome::CodexResetConsumed(reply.lock().unwrap().clone())
                     }
                     Emission::Send(_) => Outcome::ReminderSent(Delivery::Sent),
+                    Emission::Spent(_) => Outcome::FaultSent(Delivery::Sent),
                 });
                 stream.say(&outcome).unwrap();
                 told.send(emission).unwrap();
@@ -292,7 +293,11 @@ fn overdue_on_start_reads_first_and_retires_even_against_a_stale_listing() {
         read.redemption_option.unwrap().reset.reset_status,
         ResetStatus::Redeemed
     );
-    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    // A question arriving during consumption joins that observation.
+    assert!(matches!(
+        place.emitted.recv_timeout(Wait::from_millis(120)),
+        Ok(Emission::CodexRateLimits) | Err(RecvTimeoutError::Timeout)
+    ));
     place.restart_with(fresh);
     assert!(place.emitted.recv_timeout(Wait::from_millis(300)).is_err());
 }
@@ -325,11 +330,13 @@ fn provider_down_keeps_the_credit_and_reports_a_failed_attempt() {
         panic!("read")
     };
     assert_eq!(read.failure_option, Some(failure.clone()));
-    assert_eq!(
-        read.redemption_option.unwrap().refused_option,
-        Some(Refused::ProviderDown(failure))
+    assert!(
+        matches!(read.redemption_option.unwrap().refused_option,Some(Refused::RetryAt(at)) if at.0 > now())
     );
-    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert!(matches!(
+        place.emitted.recv_timeout(Wait::from_millis(120)),
+        Ok(Emission::CodexRateLimits) | Err(RecvTimeoutError::Timeout)
+    ));
     assert!(place.emitted.recv_timeout(Wait::from_millis(300)).is_err());
 }
 
@@ -341,4 +348,83 @@ fn fresh_withdrawal_cancels_the_spend() {
     place.restart_with(due(60));
     assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
     assert!(place.emitted.recv_timeout(Wait::from_millis(300)).is_err());
+}
+
+#[test]
+fn provider_backoff_answers_with_the_held_reading_and_does_not_ask_early() {
+    let held = reading(12, now() + 7200);
+    let place = Place::new(Ok(held.clone()));
+    place.ask(Input::Read(Provider::Codex));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    let mut reason = failed(Cause::Refused);
+    reason.retry_after = RetryAfter(Some(Seconds(3600)));
+    place.give(Err(reason));
+    for _ in 0..2 {
+        let Output::Read(data) = place.ask(Input::Read(Provider::Codex)) else {
+            panic!("held Read")
+        };
+        assert_eq!(data.reading, held);
+        assert!(data.failure_option.unwrap().retry_after.0.is_some());
+    }
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert_eq!(
+        place.emitted.recv_timeout(Wait::from_millis(150)),
+        Err(RecvTimeoutError::Timeout)
+    );
+}
+
+#[test]
+fn a_spent_session_is_notified_once_even_at_the_same_level() {
+    let mut held = reading(90, now() + 7200);
+    let mut session = held.window_vector[0].clone();
+    session.name = Name::Session;
+    session.used = Used(Percent(99));
+    held.window_vector.push(session);
+    let place = Place::new(Ok(held.clone()));
+    place.ask(Input::Read(Provider::Codex));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert!(matches!(place.next(), Ok(Emission::Send(_))));
+    held.window_vector[1].used = Used(Percent(100));
+    place.give(Ok(held));
+    place.ask(Input::Read(Provider::Codex));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    let Ok(Emission::Spent(session)) = place.next() else {
+        panic!("the spent session")
+    };
+    assert_eq!(session.provider, Provider::Codex);
+    place.ask(Input::Read(Provider::Codex));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert_eq!(
+        place.emitted.recv_timeout(Wait::from_millis(150)),
+        Err(RecvTimeoutError::Timeout)
+    );
+}
+
+#[test]
+fn no_credit_and_future_retries_do_not_fire_early_on_reopening() {
+    let accounts = [
+        Ok(Consumption::NoCredit),
+        Err(failed(Cause::Unreached("stand-in".into()))),
+    ];
+    for result in accounts {
+        let credit = due(65);
+        let mut place = Place::new(Ok(credit.clone()));
+        *place.consumption.lock().unwrap() = result.clone();
+        place.restart_with(credit.clone());
+        assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+        assert!(matches!(place.next(), Ok(Emission::CodexConsumeReset(_))));
+        let Output::Read(observed) = place.ask(Input::Read(Provider::Codex)) else {
+            panic!("Read")
+        };
+        let last = observed.redemption_option.unwrap();
+        match result {
+            Ok(Consumption::NoCredit) => assert_eq!(last.refused_option, Some(Refused::NoCredit)),
+            Err(_) => assert!(matches!(last.refused_option, Some(Refused::RetryAt(_)))),
+            _ => unreachable!(),
+        }
+        place.restart_with(credit);
+        while let Ok(call) = place.emitted.recv_timeout(Wait::from_millis(200)) {
+            assert_eq!(call, Emission::CodexRateLimits);
+        }
+    }
 }

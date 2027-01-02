@@ -44,6 +44,18 @@ impl Emittable for Emission {
                 Ok(tuning) => send.send(&tuning.flow.0, tuning.wait()),
                 Err(error) => Delivery::Unanswered(error.to_string()),
             }),
+            Self::Spent(spent) => Outcome::FaultSent(match &tuning {
+                Ok(tuning) => forward(
+                    &spent.recipient,
+                    &format!(
+                        "Energy {:?} Session is spent out: a fault in the pace of work.",
+                        spent.provider
+                    ),
+                    &tuning.flow.0,
+                    tuning.wait(),
+                ),
+                Err(error) => Delivery::Unanswered(error.to_string()),
+            }),
         })
     }
 }
@@ -51,25 +63,28 @@ impl Emittable for Emission {
 impl Send {
     /// One notice to its recipient, said to the Flow Nexus at `flow`.
     fn send(&self, flow: &str, wait: Duration) -> Delivery {
-        let Recipient(address) = self.recipient.clone();
         let notice = format!("Energy {:?} is {:?}.", self.provider, self.level);
-        let call = Call {
-            flow_id_option: None,
-            input: Input::Send(Send_Data {
-                address,
-                message: Message::Notice(notice),
-            }),
-        };
-        let answered = UnixStream::connect(flow).and_then(|mut flow| {
-            flow.set_read_timeout(Some(wait))?;
-            flow.say(&call)?;
-            flow.hear()
-        });
-        match answered {
-            Ok(Output::Sent(_)) => Delivery::Sent,
-            Ok(output) => Delivery::Untaken(output),
-            Err(error) => Delivery::Unanswered(error.to_string()),
-        }
+        forward(&self.recipient, &notice, flow, wait)
+    }
+}
+fn forward(recipient: &Recipient, notice: &str, flow: &str, wait: Duration) -> Delivery {
+    let Recipient(address) = recipient.clone();
+    let call = Call {
+        flow_id_option: None,
+        input: Input::Send(Send_Data {
+            address,
+            message: Message::Notice(notice.into()),
+        }),
+    };
+    let answered = UnixStream::connect(flow).and_then(|mut flow| {
+        flow.set_read_timeout(Some(wait))?;
+        flow.say(&call)?;
+        flow.hear()
+    });
+    match answered {
+        Ok(Output::Sent(_)) => Delivery::Sent,
+        Ok(output) => Delivery::Untaken(output),
+        Err(error) => Delivery::Unanswered(error.to_string()),
     }
 }
 
@@ -83,8 +98,8 @@ mod tests {
 
     fn reminder() -> (Address, Send) {
         let address = Address {
-            role: Role::Code,
-            domain: Domain::NexusCore,
+            role: Role("Code".into()),
+            domain: Domain("Energy".into()),
         };
         let send = Send {
             recipient: Recipient(address.clone()),
@@ -103,7 +118,7 @@ mod tests {
         let listener = UnixListener::bind(&flow).unwrap();
         for (answer, delivery) in [
             ("Sent.k7p2", "Sent"),
-            ("Down.{ Code NexusCore }", "Untaken.Down.{ Code NexusCore }"),
+            ("Down.{ Code Energy }", "Untaken.Down.{ Code Energy }"),
             ("Refused.Untuned", "Untaken.Refused.Untuned"),
         ] {
             let listener = listener.try_clone().unwrap();
@@ -123,7 +138,7 @@ mod tests {
     }
     #[test]
     fn the_programs_read_as_tuned() {
-        let tuning = Tuning::read(include_str!("../programs.datom")).unwrap();
+        let tuning = Tuning::read(crate::INITIAL_TUNING).unwrap();
         assert_eq!(tuning.wait(), Duration::from_secs(30));
         assert_eq!(tuning.codex.0.word_vector.len(), 1);
     }

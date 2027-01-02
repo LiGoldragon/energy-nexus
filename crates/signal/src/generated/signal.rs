@@ -30,6 +30,10 @@ pub enum Refused {
     NothingToReset,
     NoCredit,
     AlreadyRedeemed,
+    RetryAt(crate::Instant),
+    RetryExhausted,
+    BelowMinimum,
+    ObservationFailed,
     RuleRefused(alloc::string::String),
 }
 #[rustfmt::skip]
@@ -116,7 +120,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(2361476642529395380i64),
+    ::signal::ContractDigest(1532061671346289087i64),
     &[],
 );
 #[rustfmt::skip]

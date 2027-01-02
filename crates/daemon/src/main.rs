@@ -5,14 +5,17 @@
 //! configured lead before a saved reset expires.
 
 mod expiry;
+mod observing;
+
 use expiry::Expiry;
+use observing::Questions;
 
 use std::io;
 use std::os::fd::OwnedFd;
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::UNIX_EPOCH;
+use translator_contract::{Connection, CLASSIC_STOCK_LIMITS as LIMITS};
 
 use energy_nexus_core::operation::{Operation, Outcome, Reminding_Data};
 use energy_nexus_core::{
@@ -48,15 +51,18 @@ fn unanswered(given: impl std::fmt::Debug) -> Failure {
 
 struct Nexus {
     memory: Memory,
-    subscribers: Vec<UnixStream>,
+    subscribers: Vec<Connection>,
     /// Goes off at the next window reset a held reading names.
     alarm: Arc<OwnedFd>,
     expiry: Expiry,
+    questions: Arc<Questions>,
+    withheld: Vec<(Provider, i64, Failure)>,
 }
 
 impl Nexus {
     fn emit(&self, emission: Emission) -> Result<Emitted, Failure> {
         TRANSLATOR
+            .with_limits(LIMITS)
             .ask::<Result<Emitted, Unobserved>>(&emission)
             .and_then(|outcome| outcome)
             .map_err(unanswered)
@@ -133,10 +139,11 @@ impl Nexus {
     /// Reads the provider: levels the reading, pushes a level change, and
     /// sends its reminders.
     fn observe(&mut self, provider: &Provider) -> Result<(), Refused> {
-        let reading = match self.attempt(Operation::Reading(provider.clone())) {
-            Outcome::Read(reading) => reading,
-            other => return Err(refused(other)),
-        };
+        let reading = self.fresh(provider)?;
+        let previous = self
+            .memory
+            .latest(provider)
+            .map(|latest| latest.reading.clone());
         let change = match self.attempt(Operation::Levelling(reading.clone())) {
             Outcome::Levelled(change) => change,
             other => return Err(refused(other)),
@@ -153,6 +160,7 @@ impl Nexus {
             });
         }
         self.set_alarm();
+        self.fault(&reading, previous.as_ref());
         let level = change.latest.level;
         if change.old.0.as_ref() == Some(&level) {
             return Ok(());
@@ -174,13 +182,17 @@ impl Nexus {
     /// What is read now; where the provider gives nothing, the reading held
     /// from before, its own instant its age, and why.
     fn read(&mut self, provider: Provider) -> Output {
-        let failure_option = match self.observe(&provider) {
+        let observed = self.observe(&provider);
+        self.answer(&provider, observed)
+    }
+    fn answer(&self, provider: &Provider, observed: Result<(), Refused>) -> Output {
+        let failure_option = match observed {
             Ok(()) => None,
             Err(Refused::ProviderDown(failure)) => Some(failure),
             Err(refused) => return Output::Refused(refused),
         };
         let configuration = self.memory.configuration();
-        match (self.memory.latest(&provider), failure_option) {
+        match (self.memory.latest(provider), failure_option) {
             (Some(latest), failure_option) => Output::Read(Read_Data {
                 reading: latest.reading.clone(),
                 pace_vector: latest
@@ -192,7 +204,7 @@ impl Nexus {
                     .journal
                     .0
                     .last()
-                    .filter(|_| provider == Provider::Codex)
+                    .filter(|_| provider == &Provider::Codex)
                     .cloned(),
             }),
             (None, failure) => Output::Refused(Refused::ProviderDown(
@@ -202,7 +214,10 @@ impl Nexus {
     }
     /// Spends a reset by the rule, on what the provider says now.
     fn redeem(&mut self, provider: Provider) -> Output {
-        if let Err(refused) = self.observe(&provider) {
+        let observed = self.observe(&provider);
+        self.questions
+            .answer(&provider, self.answer(&provider, observed.clone()));
+        if let Err(refused) = observed {
             return Output::Refused(refused);
         }
         match self
@@ -235,9 +250,8 @@ impl Nexus {
     fn read_reset(&mut self) {
         for latest in self.memory.latest_vector.clone() {
             if latest.reading.has_reset(now()) {
-                if let Err(refused) = self.observe(&latest.provider) {
-                    eprintln!("{:?}: {refused:?}", latest.provider);
-                }
+                let answer = self.read(latest.provider.clone());
+                self.questions.answer(&latest.provider, answer);
             }
         }
         self.set_alarm();
@@ -274,6 +288,12 @@ fn hold(nexus: &Mutex<Nexus>) -> MutexGuard<'_, Nexus> {
 }
 
 fn main() -> io::Result<()> {
+    let lock = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open("matrix.lock")?;
+    lock.try_lock().map_err(io::Error::other)?;
     let memory: Memory = MATRIX.read()?;
     memory
         .configuration()
@@ -287,7 +307,10 @@ fn main() -> io::Result<()> {
     )?);
     let mut expiry = Expiry::open(Arc::clone(&credit))?;
     expiry.schedule(&memory, now());
+    let questions = Arc::new(Questions::default());
     let nexus = Arc::new(Mutex::new(Nexus {
+        questions: Arc::clone(&questions),
+        withheld: Vec::new(),
         expiry,
         memory,
         subscribers: Vec::new(),
@@ -299,17 +322,20 @@ fn main() -> io::Result<()> {
         hold(&automatic).expire();
     });
     let set = Arc::clone(&nexus);
-    NEXUS_META.serve(move |mut stream| {
+    NEXUS_META.with_limits(LIMITS).serve(move |mut stream| {
         let meta::Input::Configure(value) = stream.hear()?;
         let output = hold(&set).configure(value);
         stream.say(&output)
     })?;
     let asked = Arc::clone(&nexus);
-    let serving = NEXUS.serve(move |mut stream| {
+    let serving = NEXUS.with_limits(LIMITS).serve(move |mut stream| {
         let input = stream.hear()?;
+        if let Input::Read(provider) = input {
+            return stream.say(&questions.ask(&asked, provider)?);
+        }
         let mut nexus = hold(&asked);
         let output = match input {
-            Input::Read(provider) => nexus.read(provider),
+            Input::Read(_) => unreachable!(),
             Input::Redeem(provider) => nexus.redeem(provider),
             // Told under the hold: no change falls between.
             Input::Subscribe => {
@@ -332,5 +358,6 @@ fn main() -> io::Result<()> {
         }
         rustix::io::read(&*alarm, &mut [0u8; 8]).expect("the alarm is read");
     });
+    energy_nexus_core::ready()?;
     serving.join().map_err(|_| io::Error::other("nexus"))
 }

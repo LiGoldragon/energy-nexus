@@ -52,6 +52,16 @@ pub struct Send {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Spent {
+    pub recipient: signal_energy_nexus::Recipient,
+    pub provider: signal_energy_nexus::Provider,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Consumption {
     Reset,
     NothingToReset,
@@ -94,6 +104,7 @@ pub enum Emission {
     CodexConsumeReset(CodexConsumeReset),
     ClaudeUsage,
     Send(Send),
+    Spent(Spent),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -110,6 +121,7 @@ pub enum Outcome {
         core::result::Result<signal_energy_nexus::Reading, signal_energy_nexus::Failure>,
     ),
     ReminderSent(Delivery),
+    FaultSent(Delivery),
 }
 #[rustfmt::skip]
 pub trait Emitted {
@@ -135,5 +147,9 @@ impl Emitted for ClaudeUsage {
 }
 #[rustfmt::skip]
 impl Emitted for Send {
+    type Outcome = Delivery;
+}
+#[rustfmt::skip]
+impl Emitted for Spent {
     type Outcome = Delivery;
 }
