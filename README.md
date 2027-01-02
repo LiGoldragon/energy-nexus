@@ -6,7 +6,7 @@ one way to see those crossings; this branch does not implement them.
 
 Energy Nexus reads what Claude and Codex say of their usage, levels it, keeps the latest reading of each and the ordered history, says how that use stands against its target, pushes a change of level, sends reminders through Flow, and redeems a Codex reset by a rule.
 
-A provider is read when somebody asks (`Read`, and before a `Redeem`), and one second after a window that a held reading names has reset, across a suspend and a restart. Nothing else is read, so a level is found then, and a reminder sent then.
+A provider is read when somebody asks (`Read`, and before a `Redeem`), and one second after a window that a held reading names has reset, across a suspend and a restart. Codex is also read at the saved-reset alarm described below.
 
 The history keeps changes in reading content. A reading equal to the latest
 one for that provider, apart from its time, updates the Latest reading's time
@@ -45,12 +45,16 @@ energy-pace nexus Codex
 ```datom
 Read.{ { Codex Some.True [ { Week 35 Some.1795054860 10080 } ] Some.[] 1794610200 }
        [ { Codex Week Even 25 35 Over 124 83.5 0.78 } ]
-       None }
+       None None }
 ```
 
 The reading, the pace of each window whose reset the provider names, and why there is no new reading, where there is none: the reading is then the one held from before, and with none held the answer is `Refused.ProviderDown`. What a provider does not say is `None`, and never filled in.
 
 The reset redeemed is the available one that expires soonest, when Codex refuses usage, or when it expires within the configured minutes and the week is used as much as configured. One reset has one idempotency key.
+
+Only the expiry rule runs unattended. One absolute alarm follows the earliest available credit with a known expiry, less `RedeemExpiring` (60 minutes in a new place). After a late start it fires immediately while the credit is still valid. It asks Codex again and uses the held listing only if that call fails. Usage denial is not evidence of waiting work. Below `RedeemUsedAtLeast`, it waits for a new reading or rule change. Provider failures are retried at bounded offsets from the previous attempt, shortened to fit before expiry and respecting Retry-After.
+
+The last field of Codex Read is the latest redemption decision: the reset, the Unix second, and the refusal if any. It survives restart in `redemption.signal`, separately from provider history. No Flow delivery is involved.
 
 A reminder is one `Send` of a Notice, said to the socket of Flow. How it ended is a `Delivery`: `Sent` means Flow accepted it, not that the recipient read it; `Untaken` gives what Flow answered instead, and `Unanswered` says why there was no answer. One that Flow did not take is in the journal, and is not sent again.
 

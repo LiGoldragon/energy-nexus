@@ -347,13 +347,55 @@ impl Configuring for Memory {
         &self.configuration
     }
 }
-pub trait Redeeming {
-    /// The reset a redeem of the provider spends at `now`, by the held reading
-    /// and the configured rule: of the available ones the soonest to expire.
-    fn redeemable(&self, provider: &Provider, now: i64) -> Result<Reset, Refused>;
+impl Configuration {
+    pub fn deadline(&self, expires: Instant) -> i64 {
+        expires
+            .0
+            .saturating_sub(self.redeem_expiring.0 .0.saturating_mul(60))
+    }
 }
-impl Redeeming for Memory {
-    fn redeemable(&self, provider: &Provider, now: i64) -> Result<Reset, Refused> {
+impl Redemptions {
+    /// A later stale listing cannot bring back a credit already spent.
+    pub fn retired(&self, reset: &Reset) -> bool {
+        self.0.iter().any(|entry| {
+            entry.reset.reset_id == reset.reset_id
+                && matches!(
+                    entry.refused_option,
+                    None | Some(Refused::AlreadyRedeemed | Refused::NoCredit)
+                )
+        })
+    }
+}
+impl Memory {
+    pub fn available<'a>(
+        &'a self,
+        journal: &'a Redemptions,
+        now: i64,
+    ) -> impl Iterator<Item = &'a Reset> {
+        self.latest(&Provider::Codex)
+            .and_then(|latest| latest.reading.reset_vector_option.as_ref())
+            .into_iter()
+            .flatten()
+            .filter(move |reset| {
+                reset.reset_status == ResetStatus::Available
+                    && reset.expires.0.is_none_or(|at| at.0 > now)
+                    && !journal.retired(reset)
+            })
+    }
+    pub fn week_used(&self) -> bool {
+        self.latest(&Provider::Codex).is_some_and(|latest| {
+            latest.reading.window_vector.iter().any(|window| {
+                window.name == Name::Week
+                    && window.used.0 .0 >= self.configuration.redeem_used_at_least.0 .0
+            })
+        })
+    }
+    pub fn requested(
+        &self,
+        provider: &Provider,
+        now: i64,
+        journal: &Redemptions,
+    ) -> Result<Reset, Refused> {
         let refused = |words: &str| Err(Refused::RuleRefused(words.into()));
         if provider != &Provider::Codex {
             return refused("only Codex supplies resets");
@@ -361,29 +403,21 @@ impl Redeeming for Memory {
         let Some(latest) = self.latest(provider) else {
             return refused("no reading is held");
         };
-        let Some(resets) = &latest.reading.reset_vector_option else {
+        if latest.reading.reset_vector_option.is_none() {
             return refused("the reading held does not list the resets");
-        };
-        // A reset without an expiry never expires.
-        let expires = |reset: &Reset| reset.expires.0.as_ref().map_or(i64::MAX, |at| at.0);
-        let reset = resets
-            .iter()
-            .filter(|reset| reset.reset_status == ResetStatus::Available && expires(reset) > now)
-            .min_by_key(|reset| expires(reset))
+        }
+        let reset = self
+            .available(journal, now)
+            .min_by_key(|reset| reset.expires.0.map_or(i64::MAX, |at| at.0))
             .ok_or(Refused::NoReset)?;
-        let rule = &self.configuration;
-        let expiring = expires(reset).saturating_sub(now) <= rule.redeem_expiring.0 .0 * 60;
-        let week_used = latest.reading.window_vector.iter().any(|window| {
-            window.name == Name::Week && window.used.0 .0 >= rule.redeem_used_at_least.0 .0
-        });
-        let refusing = latest.reading.allowed.0 == Some(false);
-        if refusing || (expiring && week_used) {
+        let expiring = reset
+            .expires
+            .0
+            .is_some_and(|at| self.configuration.deadline(at) <= now);
+        if latest.reading.allowed.0 == Some(false) || (expiring && self.week_used()) {
             Ok(reset.clone())
         } else {
-            refused(
-                "the reading held does not say that Codex refuses usage now, and the soonest reset \
-                 is outside the configured rule",
-            )
+            refused("neither usage denial nor the expiry rule permits redemption")
         }
     }
 }

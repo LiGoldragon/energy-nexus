@@ -34,7 +34,7 @@ fn reading(used: i64, resets: i64) -> Reading {
         reset_vector_option: Some(vec![Reset {
             reset_id: ResetId("rc_1".into()),
             reset_status: ResetStatus::Available,
-            expires: Expires(Some(Instant(now() + 600))),
+            expires: Expires(Some(Instant(now() + 7200))),
         }]),
         at: At(Instant(now())),
     }
@@ -47,6 +47,7 @@ struct Place {
     /// What the translator says a provider gives, and what it was asked.
     gives: Arc<Mutex<Result<Reading, Failure>>>,
     emitted: Receiver<Emission>,
+    consumption: Arc<Mutex<Result<Consumption, Failure>>>,
 }
 impl Drop for Place {
     fn drop(&mut self) {
@@ -90,6 +91,8 @@ impl Place {
         let gives = Arc::new(Mutex::new(gives));
         let (told, emitted) = channel();
         let given = Arc::clone(&gives);
+        let consumption = Arc::new(Mutex::new(Ok(Consumption::Reset)));
+        let reply = Arc::clone(&consumption);
         thread::spawn(move || {
             for stream in listener.incoming() {
                 let mut stream = stream.unwrap();
@@ -99,7 +102,7 @@ impl Place {
                     Emission::CodexRateLimits => Outcome::CodexRateLimitsObserved(given),
                     Emission::ClaudeUsage => Outcome::ClaudeUsageObserved(given),
                     Emission::CodexConsumeReset(_) => {
-                        Outcome::CodexResetConsumed(Ok(Consumption::Reset))
+                        Outcome::CodexResetConsumed(reply.lock().unwrap().clone())
                     }
                     Emission::Send(_) => Outcome::ReminderSent(Delivery::Sent),
                 });
@@ -114,6 +117,7 @@ impl Place {
             nexus,
             gives,
             emitted,
+            consumption,
         }
     }
     fn start(directory: &std::path::Path) -> Child {
@@ -236,7 +240,9 @@ fn a_redeem_reads_first_and_spends_one_reset_under_one_key() {
     let redeem = || place.ask(Input::Redeem(Provider::Codex));
     assert!(matches!(redeem(), Output::Refused(Refused::RuleRefused(_))));
     assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
-    place.give(Ok(reading(60, now() + 600)));
+    let mut due = reading(60, now() + 600);
+    due.reset_vector_option.as_mut().unwrap()[0].expires = Expires(Some(Instant(now() + 600)));
+    place.give(Ok(due));
     let Output::Redeemed(reset) = redeem() else {
         panic!("a Redeemed")
     };
@@ -250,4 +256,89 @@ fn a_redeem_reads_first_and_spends_one_reset_under_one_key() {
     };
     assert_eq!(consume.reset_id, ResetId("rc_1".into()));
     assert_eq!(consume.idempotency.0, "energy:rc_1");
+}
+
+fn due(used: i64) -> Reading {
+    let mut held = reading(used, now() + 7200);
+    held.reset_vector_option.as_mut().unwrap()[0].expires = Expires(Some(Instant(now() + 600)));
+    held
+}
+
+impl Place {
+    fn restart_with(&mut self, held: Reading) {
+        self.ask(Input::Subscribe);
+        self.stop();
+        let mut memory: Memory = self.archive.read().unwrap();
+        energy_nexus_core::Remembering::remember(&mut memory, held);
+        self.archive.write(&memory).unwrap();
+        self.nexus = Self::start(self.directory.path());
+    }
+}
+
+#[test]
+fn overdue_on_start_reads_first_and_retires_even_against_a_stale_listing() {
+    let fresh = due(60);
+    let mut held = fresh.clone();
+    held.window_vector[0].used = Used(Percent(10));
+    let mut place = Place::new(Ok(fresh.clone()));
+    place.restart_with(held);
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert!(matches!(place.next(), Ok(Emission::Send(_))));
+    assert!(matches!(place.next(), Ok(Emission::CodexConsumeReset(_))));
+    let Output::Read(read) = place.ask(Input::Read(Provider::Codex)) else {
+        panic!("read")
+    };
+    assert_eq!(
+        read.redemption_option.unwrap().reset.reset_status,
+        ResetStatus::Redeemed
+    );
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    place.restart_with(fresh);
+    assert!(place.emitted.recv_timeout(Wait::from_millis(300)).is_err());
+}
+
+#[test]
+fn denial_is_not_waiting_work_and_the_floor_does_not_spin() {
+    let mut fresh = due(10);
+    fresh.allowed = Allowed(Some(false));
+    let mut place = Place::new(Ok(fresh.clone()));
+    let mut held = fresh.clone();
+    held.window_vector[0].used = Used(Percent(80));
+    place.restart_with(held);
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert!(place.emitted.recv_timeout(Wait::from_millis(300)).is_err());
+    assert!(matches!(
+        place.ask(Input::Redeem(Provider::Codex)),
+        Output::Redeemed(_)
+    ));
+}
+
+#[test]
+fn provider_down_keeps_the_credit_and_reports_a_failed_attempt() {
+    let failure = failed(Cause::Unreached("stand-in".into()));
+    let mut place = Place::new(Err(failure.clone()));
+    *place.consumption.lock().unwrap() = Err(failure.clone());
+    place.restart_with(due(80));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert!(matches!(place.next(), Ok(Emission::CodexConsumeReset(_))));
+    let Output::Read(read) = place.ask(Input::Read(Provider::Codex)) else {
+        panic!("read")
+    };
+    assert_eq!(read.failure_option, Some(failure.clone()));
+    assert_eq!(
+        read.redemption_option.unwrap().refused_option,
+        Some(Refused::ProviderDown(failure))
+    );
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert!(place.emitted.recv_timeout(Wait::from_millis(300)).is_err());
+}
+
+#[test]
+fn fresh_withdrawal_cancels_the_spend() {
+    let mut fresh = due(60);
+    fresh.reset_vector_option = Some(vec![]);
+    let mut place = Place::new(Ok(fresh));
+    place.restart_with(due(60));
+    assert_eq!(place.next(), Ok(Emission::CodexRateLimits));
+    assert!(place.emitted.recv_timeout(Wait::from_millis(300)).is_err());
 }

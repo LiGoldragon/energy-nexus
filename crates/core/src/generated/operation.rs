@@ -27,7 +27,7 @@ pub enum Operation {
     Reading(signal_energy_nexus::Provider),
     Levelling(signal_energy_nexus::Reading),
     Reminding(Reminding_Data),
-    Redeeming(signal_energy_nexus::Provider),
+    Redeeming(signal_energy_nexus::Reset),
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -62,6 +62,6 @@ pub struct LevelChange {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(-213719158194276403i64),
+    ::signal::ContractDigest(-6922542287058444305i64),
     &[::signal_energy_nexus::DIGEST],
 );

@@ -13,6 +13,17 @@ extern crate alloc;
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Redemption {
+    pub reset: crate::Reset,
+    pub instant: crate::Instant,
+    pub refused_option: core::option::Option<Refused>,
+}
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub enum Refused {
     ProviderDown(crate::Failure),
     NoReset,
@@ -42,6 +53,7 @@ pub struct Read_Data {
     pub reading: crate::Reading,
     pub pace_vector: alloc::vec::Vec<crate::Pace>,
     pub failure_option: core::option::Option<crate::Failure>,
+    pub redemption_option: core::option::Option<Redemption>,
 }
 #[rustfmt::skip]
 #[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
@@ -104,7 +116,7 @@ impl Answerable for Input {
 }
 #[rustfmt::skip]
 pub const DIGEST: ::signal::ContractDigest = ::signal::Handshake::composed(
-    ::signal::ContractDigest(5529845891394653363i64),
+    ::signal::ContractDigest(2361476642529395380i64),
     &[],
 );
 #[rustfmt::skip]

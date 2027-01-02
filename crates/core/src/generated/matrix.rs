@@ -24,6 +24,13 @@ pub struct Memory {
     feature = "datom",
     derive(datom_codec::Datomizable, datom_codec::Compositional)
 )]
+pub struct Redemptions(pub alloc::vec::Vec<signal_energy_nexus::Redemption>);
+#[rustfmt::skip]
+#[derive(rkyv::Archive, rkyv::Serialize, rkyv::Deserialize, Clone, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "datom",
+    derive(datom_codec::Datomizable, datom_codec::Compositional)
+)]
 pub struct Latest {
     pub provider: signal_energy_nexus::Provider,
     pub reading: signal_energy_nexus::Reading,

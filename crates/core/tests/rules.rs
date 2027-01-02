@@ -93,7 +93,7 @@ fn a_redeem_spends_the_available_reset_soonest_to_expire() {
     };
     let id = |memory: &Memory| {
         memory
-            .redeemable(&Provider::Codex, 100)
+            .requested(&Provider::Codex, 100, &Redemptions(vec![]))
             .map(|reset| reset.reset_id.0)
     };
     assert!(matches!(id(&memory), Err(Refused::RuleRefused(_))));

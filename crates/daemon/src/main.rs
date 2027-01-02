@@ -1,8 +1,11 @@
 //! The Energy Nexus, on its two sockets, in the place it is started in.
 //!
 //! A provider is read when somebody asks for it, before a redeem, and a
-//! second after a window its held reading names has reset. Nothing else is
-//! read, so a level is found then and only then.
+//! second after a window its held reading names has reset. Codex is also read at the
+//! configured lead before a saved reset expires.
+
+mod expiry;
+use expiry::Expiry;
 
 use std::io;
 use std::os::fd::OwnedFd;
@@ -13,7 +16,7 @@ use std::time::UNIX_EPOCH;
 
 use energy_nexus_core::operation::{Operation, Outcome, Reminding_Data};
 use energy_nexus_core::{
-    Configuring, Levelling, Memory, OwnerZone, Pacing, Redeeming, Remembering, Reminding,
+    Configuring, Levelling, Memory, OwnerZone, Pacing, Redemptions, Remembering, Reminding,
     Resetting, Validating,
 };
 use energy_nexus_emission::{
@@ -30,7 +33,7 @@ use signal_energy_nexus::{
     Reset, ResetStatus,
 };
 use translator_contract::{
-    Dialing, Resting, Serving, Speaking, MATRIX, NEXUS, NEXUS_META, TRANSLATOR,
+    Archive, Dialing, Resting, Serving, Speaking, MATRIX, NEXUS, NEXUS_META, TRANSLATOR,
 };
 
 fn now() -> i64 {
@@ -48,6 +51,7 @@ struct Nexus {
     subscribers: Vec<UnixStream>,
     /// Goes off at the next window reset a held reading names.
     alarm: Arc<OwnedFd>,
+    expiry: Expiry,
 }
 
 impl Nexus {
@@ -101,11 +105,7 @@ impl Nexus {
                     other => Outcome::Untaken(format!("{other:?}")),
                 }
             }
-            Operation::Redeeming(provider) => {
-                let reset = match self.memory.redeemable(&provider, now()) {
-                    Ok(reset) => reset,
-                    Err(refused) => return Outcome::Failed(refused),
-                };
+            Operation::Redeeming(reset) => {
                 let consumed = self.emit(Emission::CodexConsumeReset(CodexConsumeReset {
                     reset_id: reset.reset_id.clone(),
                     idempotency: Idempotency(format!("energy:{}", reset.reset_id.0)),
@@ -141,6 +141,17 @@ impl Nexus {
             Outcome::Levelled(change) => change,
             other => return Err(refused(other)),
         };
+        if provider == &Provider::Codex {
+            let eligible = self.memory.week_used();
+            self.expiry.judged.retain(|(id, expires)| {
+                !eligible
+                    && reading.reset_vector_option.iter().flatten().any(|reset| {
+                        &reset.reset_id == id
+                            && reset.expires.0 == Some(*expires)
+                            && reset.reset_status == ResetStatus::Available
+                    })
+            });
+        }
         self.set_alarm();
         let level = change.latest.level;
         if change.old.0.as_ref() == Some(&level) {
@@ -176,6 +187,13 @@ impl Nexus {
                     .reading
                     .pace(configuration, &configuration.owner_zone()),
                 failure_option,
+                redemption_option: self
+                    .expiry
+                    .journal
+                    .0
+                    .last()
+                    .filter(|_| provider == Provider::Codex)
+                    .cloned(),
             }),
             (None, failure) => Output::Refused(Refused::ProviderDown(
                 failure.expect("a reading that did not fail is held"),
@@ -187,16 +205,28 @@ impl Nexus {
         if let Err(refused) = self.observe(&provider) {
             return Output::Refused(refused);
         }
-        match self.attempt(Operation::Redeeming(provider)) {
-            Outcome::Redeemed(reset) => Output::Redeemed(reset),
-            other => Output::Refused(refused(other)),
+        match self
+            .memory
+            .requested(&provider, now(), &self.expiry.journal)
+        {
+            Ok(reset) => self.spend(reset),
+            Err(reason) => Output::Refused(reason),
         }
     }
     fn configure(&mut self, set: meta::Set) -> meta::Output {
         let mut memory = self.memory.clone();
         let configured = memory.configure(set, Instant(now())).and_then(|set| {
             self.hold(memory)
-                .map(|()| set)
+                .map(|()| {
+                    if matches!(
+                        set,
+                        meta::Set::RedeemExpiring(_) | meta::Set::RedeemUsedAtLeast(_)
+                    ) {
+                        self.expiry.judged.clear();
+                        self.expiry.schedule(&self.memory, now());
+                    }
+                    set
+                })
                 .map_err(meta::ConfigureRefused)
         });
         configured.map_or_else(meta::Output::ConfigureRefused, meta::Output::Configured)
@@ -251,11 +281,23 @@ fn main() -> io::Result<()> {
         .map_err(io::Error::other)?;
     let alarm = timerfd_create(TimerfdClockId::Realtime, TimerfdFlags::CLOEXEC)?;
     let alarm = Arc::new(alarm);
+    let credit = Arc::new(timerfd_create(
+        TimerfdClockId::Realtime,
+        TimerfdFlags::CLOEXEC,
+    )?);
+    let mut expiry = Expiry::open(Arc::clone(&credit))?;
+    expiry.schedule(&memory, now());
     let nexus = Arc::new(Mutex::new(Nexus {
+        expiry,
         memory,
         subscribers: Vec::new(),
         alarm: Arc::clone(&alarm),
     }));
+    let automatic = Arc::clone(&nexus);
+    thread::spawn(move || loop {
+        rustix::io::read(&*credit, &mut [0u8; 8]).expect("the expiry alarm is read");
+        hold(&automatic).expire();
+    });
     let set = Arc::clone(&nexus);
     NEXUS_META.serve(move |mut stream| {
         let meta::Input::Configure(value) = stream.hear()?;
@@ -276,11 +318,18 @@ fn main() -> io::Result<()> {
                 return Ok(());
             }
         };
+        let Nexus { expiry, memory, .. } = &mut *nexus;
+        expiry.schedule(memory, now());
         drop(nexus);
         stream.say(&output)
     })?;
     thread::spawn(move || loop {
-        hold(&nexus).read_reset();
+        {
+            let mut nexus = hold(&nexus);
+            nexus.read_reset();
+            let Nexus { expiry, memory, .. } = &mut *nexus;
+            expiry.schedule(memory, now());
+        }
         rustix::io::read(&*alarm, &mut [0u8; 8]).expect("the alarm is read");
     });
     serving.join().map_err(|_| io::Error::other("nexus"))
